@@ -4,8 +4,21 @@ import { DEFAULT_GAME_CONFIGURATION } from '../../src/core/GameConfiguration';
 describe('DEFAULT_GAME_CONFIGURATION', () => {
   it('defines the expected project identity', () => {
     expect(DEFAULT_GAME_CONFIGURATION.name).toBe('ANGOLA LIFE');
-    expect(DEFAULT_GAME_CONFIGURATION.version).toBe('0.1.0');
+    expect(DEFAULT_GAME_CONFIGURATION.version).toBe('0.2.0');
     expect(DEFAULT_GAME_CONFIGURATION.canvasId).toBe('game-canvas');
+  });
+
+  it('includes the Stage 2 player, camera and world configuration', () => {
+    expect(DEFAULT_GAME_CONFIGURATION.player.walkSpeed).toBeLessThan(
+      DEFAULT_GAME_CONFIGURATION.player.runSpeed,
+    );
+    expect(DEFAULT_GAME_CONFIGURATION.player.gravity).toBeGreaterThan(0);
+    expect(DEFAULT_GAME_CONFIGURATION.camera.distance).toBeGreaterThan(0);
+    expect(DEFAULT_GAME_CONFIGURATION.camera.minPitch).toBeLessThan(
+      DEFAULT_GAME_CONFIGURATION.camera.maxPitch,
+    );
+    expect(DEFAULT_GAME_CONFIGURATION.world.halfExtent).toBeGreaterThan(0);
+    expect(DEFAULT_GAME_CONFIGURATION.showControlsHint).toBe(true);
   });
 
   it('uses safe rendering defaults for modest hardware', () => {

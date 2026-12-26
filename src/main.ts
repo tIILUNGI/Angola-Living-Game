@@ -1,5 +1,5 @@
 import './styles/main.css';
-import { Game } from './core/Game';
+import { Game, type GameDebugState } from './core/Game';
 import { DEFAULT_GAME_CONFIGURATION } from './core/GameConfiguration';
 
 function showFatalError(message: string, detail?: string): void {
@@ -48,7 +48,13 @@ function bootstrap(): void {
     });
 
     if (import.meta.env.DEV) {
-      console.info(`[${DEFAULT_GAME_CONFIGURATION.name}] v${DEFAULT_GAME_CONFIGURATION.version} iniciado.`);
+      const debugHost = window as unknown as {
+        __ANGOLA_DEBUG__?: { getState: () => GameDebugState };
+      };
+      debugHost.__ANGOLA_DEBUG__ = { getState: () => game.getDebugState() };
+      console.info(
+        `[${DEFAULT_GAME_CONFIGURATION.name}] v${DEFAULT_GAME_CONFIGURATION.version} iniciado (dev).`,
+      );
     }
   } catch (error) {
     const message =

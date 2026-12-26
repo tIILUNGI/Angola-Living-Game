@@ -31,6 +31,10 @@ export class FpsMonitor {
     }
   }
 
+  public get currentFps(): number {
+    return this.fps;
+  }
+
   public setVisible(visible: boolean): void {
     this.visible = visible;
     this.element.style.display = visible ? 'block' : 'none';

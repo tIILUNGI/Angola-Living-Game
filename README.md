@@ -2,26 +2,41 @@
 
 Simulador de vida em mundo aberto 3D inspirado na realidade urbana, social, económica e cultural de Angola.
 
-> Estado: **Stage 1 (Foundation)** — base técnica 3D funcional. Sem gameplay implementado.
+> Estado: **Stage 2 (Player Foundation) — aprovado** — personagem controlável, câmara de terceira pessoa, movimento/salto com física cinemática e animação procedural. Ainda sem cidade, NPCs ou sistemas de gameplay.
 
-## O que existe nesta versão (Stage 1)
+## O que existe nesta versão (Stage 2)
 
-- Projeto Vite + TypeScript (strict) configurado.
-- Renderização Three.js com cena, câmara perspetiva, iluminação e plano de chão.
+- Projeto Vite + TypeScript (strict) com Three.js.
+- Cena base: câmara perspetiva, iluminação, plano de chão, fog.
 - Verificação de suporte WebGL com falha tratada de forma clara.
-- Loop de renderização (`requestAnimationFrame`) com `delta` limitado.
-- Monitor de FPS leve (apenas em desenvolvimento).
-- Tratamento de redimensionamento da janela.
-- Limpeza/disposal de recursos de renderização.
-- Testes unitários básicos (Vitest) e scripts npm.
+- **Personagem procedural** (cabeça, tronco, braços, pernas, ponto de referência central, sombra de contacto) — não é um cubo; estrutura preparada para substituição futura por GLB/glTF + animações.
+- **Input de teclado**: W/S/A/D, Shift (correr), Espaço (saltar); movimento diagonal normalizado; suporte multi-tecla; sem salto repetido no ar; teclas limpas ao perder foco/visibilidade.
+- **Movimento independente de FPS**: velocidade e aceleração por `deltaSeconds`; integração trapezoidal no plano horizontal.
+- **Física cinemática simples**: gravidade, velocidade vertical, salto, contacto com o chão, limites da área jogável (40 m de raio ao centro), sem atravessar o chão. Interface `PhysicsWorld` preparada para um motor futuro (ex.: Rapier).
+- **Câmara de terceira pessoa**: segue o jogador com suavização, rotação horizontal/vertical pelo rato (Pointer Lock com fallback de arrastar), limites de pitch, distância/altura configuráveis.
+- **Animação procedural**: `idle`, `walk`, `run`, `jump`, `fall` derivados do estado real do jogador.
+- **Interface**: dica discreta de controlos (não intercetável), monitor de FPS apenas em desenvolvimento.
+- Redimensionamento da janela funcional.
+- Limpeza/disposal de recursos de renderização, input e câmara.
+- Testes unitários (Vitest) e scripts npm.
+
+## Controlos
+
+| Tecla | Ação |
+|---|---|
+| `W` `A` `S` `D` | Mover (relativo à câmara) |
+| `Shift` | Correr |
+| `Espaço` | Saltar |
+| Rato (clique na cena para capturar; `Esc` para libertar) | Rodar câmara |
+| Arrastar com o botão esquerdo | Alternativa à captura do rato |
 
 ## O que ainda não existe (intencionalmente)
 
-- Personagem jogável, movimento, física.
-- Cidade/mapa, NPCs, diálogos.
-- Economia, missões, empregos, inventário, loja.
+- Cidade/mapa (Luanda), ruas, edifícios, veículos, props.
+- NPCs, diálogos, missões, empregos, economia, inventário, lojas.
 - Menus de jogo, HUD completo, save/load.
-- Assets 3D externos, áudio, multiplayer.
+- Assets 3D/áudio externos, multiplayer.
+- Colisão da câmara com edifícios (não há edifícios ainda).
 
 ## Requisitos
 
@@ -50,19 +65,27 @@ npm run typecheck  # verificação TypeScript (strict)
 ```text
 public/assets/      # assets do jogo (vazio por agora)
 src/
-  core/             # bootstrap, loop, cena/renderer, config
-  interface/        # UI/HUD (FPS monitor)
-  utils/            # utilitários (WebGL)
-  world/            # (Stage 3+)
-  player/           # (Stage 2+)
-  npc/              # (Stage 4+)
-  systems/          # (Stage 5+)
-  physics/          # (quando necessário)
-  assets/           # loaders/catálogo (futuro)
-  data/             # dados/definições (futuro)
-tests/              # testes unitários
+  core/             # Game, GameLoop, GameConfiguration, SceneManager
+  player/           # Player, PlayerController, PlayerInput, PlayerMovement, PlayerAnimation, PlayerConfiguration
+  world/            # CameraController, CameraConfiguration
+  physics/          # PhysicsWorld (interface), FlatGroundWorld (solver cinemático)
+  interface/        # FpsMonitor (dev), ControlsHint
+  utils/            # WebGL
+  npc/ systems/ assets/ data/   # reservadas para etapas futuras
+tests/              # testes unitários (Vitest)
 docs/               # documentação do projeto
 ```
+
+## Nota de desenvolvimento
+
+Em modo `dev` existe um handle de diagnóstico apenas para desenvolvimento:
+
+```js
+window.__ANGOLA_DEBUG__.getState()
+// { version, player: { position, velocity, grounded, horizontalSpeed, facingYaw, animationState }, camera: { yaw, pitch, position }, fps }
+```
+
+Não é exposto no build de produção (`import.meta.env.DEV`).
 
 ## Documentação
 
@@ -74,8 +97,3 @@ docs/               # documentação do projeto
 - `docs/CHANGELOG.md`
 - `docs/KNOWN_ISSUES.md`
 - `docs/DECISIONS.md`
-
-## Notas
-
-- Projeto criado com restrição de disco: dependências mínimas, sem browsers Playwright, sem assets 3D externos nesta fase.
-- A base foi desenhada para separar regras de jogo/render/UI e permitir evolução incremental.
