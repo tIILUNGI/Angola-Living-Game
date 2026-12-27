@@ -2,6 +2,9 @@ import { Vector3 } from 'three';
 import type { PerspectiveCamera } from 'three';
 import type { ThirdPersonCameraConfiguration } from './CameraConfiguration';
 import type { Vector3Like } from '../physics/PhysicsWorld';
+import { resolveCameraOcclusion, type Aabb3D } from '../physics/CameraCollision';
+
+export type CameraMode = 'third' | 'first';
 
 export interface OrbitOffset {
   readonly x: number;
@@ -49,10 +52,22 @@ export function applyLookDelta(
 export interface CameraControllerOptions {
   windowTarget?: Window;
   documentTarget?: Document;
+  /** Optional occluder provider (buildings, kiosks, containers). */
+  getOccluders?: () => readonly Aabb3D[];
+}
+
+export interface CameraUpdateOptions {
+  readonly playerFacingYaw?: number;
+  readonly isMoving?: boolean;
+  /** True only while the player is actively walking/pushing forward. */
+  readonly isMovingForward?: boolean;
+  /** Indoor mode: shorter orbit, no go-through-wall angles, no auto-recenter. */
+  readonly indoor?: boolean;
+  readonly firstPersonEyeHeight?: number;
 }
 
 /**
- * Third-person orbit camera. Mouse look uses Pointer Lock when available and
+ * Third/first-person camera. Mouse look uses Pointer Lock when available and
  * falls back to click-drag. The follow target is exponentially smoothed.
  */
 export class CameraController {
@@ -64,12 +79,20 @@ export class CameraController {
   private readonly config: ThirdPersonCameraConfiguration;
   private readonly win: Window;
   private readonly doc: Document;
+  private readonly getOccluders: (() => readonly Aabb3D[]) | null;
   private readonly target = new Vector3();
+  private occluded = false;
   private initialized = false;
   private dragging = false;
   private lastClientX = 0;
   private lastClientY = 0;
   private disposed = false;
+  private enabled = true;
+  private mode: CameraMode = 'third';
+  private autoRecenter = true;
+  private lastManualLookAt = -Infinity;
+  private readonly recenterDelayMs = 900;
+  private readonly recenterSpeed = 2.2;
 
   public constructor(
     camera: PerspectiveCamera,
@@ -83,6 +106,7 @@ export class CameraController {
     this.pitch = config.initialPitch;
     this.win = options.windowTarget ?? window;
     this.doc = options.documentTarget ?? document;
+    this.getOccluders = options.getOccluders ?? null;
 
     this.canvas.addEventListener('mousedown', this.onMouseDown);
     this.win.addEventListener('mousemove', this.onMouseMove);
@@ -95,10 +119,56 @@ export class CameraController {
     return this.doc.pointerLockElement === this.canvas;
   }
 
+  /** True when the last update pulled the camera in front of an occluder. */
+  public get isOccluded(): boolean {
+    return this.occluded;
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.dragging = false;
+      if (this.isPointerLocked) {
+        try { this.doc.exitPointerLock(); } catch { /* ignore */ }
+      }
+    }
+  }
+
+  public isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  public getMode(): CameraMode { return this.mode; }
+
+  public setMode(mode: CameraMode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    if (mode === 'first') {
+      // Keep current yaw/pitch; first-person uses same orientation.
+      this.occluded = false;
+    }
+  }
+
+  public toggleMode(): CameraMode {
+    this.setMode(this.mode === 'third' ? 'first' : 'third');
+    return this.mode;
+  }
+
+  public setAutoRecenter(enabled: boolean): void { this.autoRecenter = enabled; }
+  public isAutoRecenterEnabled(): boolean { return this.autoRecenter; }
+
+  /**
+   * Drops the smoothed follow target so the next update snaps to the player.
+   * Called after teleports, interior transitions and map-driven moves.
+   */
+  public snapTarget(): void {
+    this.initialized = false;
+  }
+
   /**
    * Advances the camera. `targetPosition` is the player's feet position.
    */
-  public update(deltaSeconds: number, targetPosition: Vector3Like): void {
+  public update(deltaSeconds: number, targetPosition: Vector3Like, opts: CameraUpdateOptions = {}): void {
     const dt = Math.max(0, deltaSeconds);
     const desiredX = targetPosition.x;
     const desiredY = targetPosition.y + this.config.targetHeight;
@@ -114,9 +184,71 @@ export class CameraController {
       this.target.z += (desiredZ - this.target.z) * alpha;
     }
 
-    const offset = computeOrbitOffset(this.yaw, this.pitch, this.config);
-    const cameraY = Math.max(0.3, this.target.y + offset.y);
-    this.camera.position.set(this.target.x + offset.x, cameraY, this.target.z + offset.z);
+    if (this.mode === 'first') {
+      const eye = opts.firstPersonEyeHeight ?? 1.55;
+      const camY = Math.max(0.3, targetPosition.y + eye);
+      this.camera.position.set(targetPosition.x, camY, targetPosition.z);
+      // Look direction from yaw/pitch (same convention: yaw 0 looks toward -Z).
+      const lookX = targetPosition.x - Math.sin(this.yaw) * Math.cos(this.pitch);
+      const lookY = camY - Math.sin(this.pitch);
+      const lookZ = targetPosition.z - Math.cos(this.yaw) * Math.cos(this.pitch);
+      this.camera.lookAt(lookX, lookY, lookZ);
+      this.occluded = false;
+      return;
+    }
+
+    // Auto-recenter in third person: only while moving forward and the user
+    // hasn't looked manually recently. Any manual look cancels it.
+    const indoor = opts.indoor === true;
+    if (
+      !indoor &&
+      this.autoRecenter &&
+      opts.isMovingForward === true &&
+      typeof opts.playerFacingYaw === 'number'
+    ) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - this.lastManualLookAt > this.recenterDelayMs) {
+        const desiredYaw = wrapAngle(opts.playerFacingYaw - Math.PI);
+        this.yaw = lerpAngle(this.yaw, desiredYaw, 1 - Math.exp(-this.recenterSpeed * dt));
+      }
+    }
+
+    // Indoors the orbit is shortened and kept above the floor so it never
+    // clips through walls/ceiling; occluder boxes still pull it in further.
+    const orbitConfig = indoor
+      ? { ...this.config, distance: Math.min(this.config.distance, 2.2), height: Math.min(this.config.height, 0.35) }
+      : this.config;
+    const orbitPitch = indoor ? clampPitch(this.pitch, 0.04, 0.9) : this.pitch;
+    const offset = computeOrbitOffset(this.yaw, orbitPitch, orbitConfig);
+    const desired = {
+      x: this.target.x + offset.x,
+      y: Math.max(indoor ? 0.45 : 0.3, this.target.y + offset.y),
+      z: this.target.z + offset.z,
+    };
+
+    let resolved = desired;
+    this.occluded = false;
+    if (this.getOccluders) {
+      const occluders = this.getOccluders();
+      if (occluders.length > 0) {
+        const result = resolveCameraOcclusion(
+          { x: this.target.x, y: this.target.y, z: this.target.z },
+          desired,
+          occluders,
+          { padding: 0.28, margin: 0.12 },
+        );
+        if (result.hit) {
+          resolved = {
+            x: result.position.x,
+            y: Math.max(0.3, result.position.y),
+            z: result.position.z,
+          };
+          this.occluded = true;
+        }
+      }
+    }
+
+    this.camera.position.set(resolved.x, resolved.y, resolved.z);
     this.camera.lookAt(this.target.x, this.target.y, this.target.z);
   }
 
@@ -140,15 +272,19 @@ export class CameraController {
   }
 
   private applyLook(deltaX: number, deltaY: number): void {
+    if (!this.enabled) return;
     if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) {
       return;
     }
+    if (deltaX === 0 && deltaY === 0) return;
     const next = applyLookDelta(this.yaw, this.pitch, deltaX, deltaY, this.config);
     this.yaw = next.yaw;
     this.pitch = next.pitch;
+    this.lastManualLookAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   }
 
   private readonly onMouseDown = (event: MouseEvent): void => {
+    if (!this.enabled) return;
     if (event.button !== 0) {
       return;
     }
@@ -171,6 +307,7 @@ export class CameraController {
   };
 
   private readonly onMouseMove = (event: MouseEvent): void => {
+    if (!this.enabled) return;
     if (this.isPointerLocked) {
       this.applyLook(event.movementX, event.movementY);
       return;
@@ -198,4 +335,13 @@ export class CameraController {
       this.dragging = false;
     }
   };
+}
+
+function wrapAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+function lerpAngle(current: number, target: number, t: number): number {
+  const delta = wrapAngle(target - current);
+  return wrapAngle(current + delta * Math.max(0, Math.min(1, t)));
 }

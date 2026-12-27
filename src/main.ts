@@ -1,6 +1,7 @@
 import './styles/main.css';
 import { Game, type GameDebugState } from './core/Game';
-import { DEFAULT_GAME_CONFIGURATION } from './core/GameConfiguration';
+import { DEFAULT_GAME_CONFIGURATION, type GameConfiguration } from './core/GameConfiguration';
+import { parseQualityLevel, type QualityLevel } from './world/WorldConfiguration';
 
 function showFatalError(message: string, detail?: string): void {
   const app = document.querySelector<HTMLElement>('#app');
@@ -35,12 +36,35 @@ function getRequiredElement<T extends HTMLElement>(selector: string): T {
   return element;
 }
 
+/** Reads `?quality=low|medium|high`; invalid values fall back to the default. */
+function resolveInitialConfiguration(): GameConfiguration {
+  const params = new URLSearchParams(window.location.search);
+  const requested = parseQualityLevel(params.get('quality'));
+  if (!requested) {
+    return DEFAULT_GAME_CONFIGURATION;
+  }
+  return { ...DEFAULT_GAME_CONFIGURATION, quality: requested };
+}
+
+interface AngolaDebugHandle {
+  getState: () => GameDebugState;
+  setQuality: (level: QualityLevel) => void;
+  teleport: (x: number, z: number, facingYaw?: number) => void;
+  setCameraLook: (yaw: number, pitch?: number) => void;
+  inspectCamera: (
+    position: { x: number; y: number; z: number },
+    target: { x: number; y: number; z: number },
+  ) => void;
+  clearInspectCamera: () => void;
+}
+
 function bootstrap(): void {
   try {
-    const canvas = getRequiredElement<HTMLCanvasElement>(`#${DEFAULT_GAME_CONFIGURATION.canvasId}`);
+    const config = resolveInitialConfiguration();
+    const canvas = getRequiredElement<HTMLCanvasElement>(`#${config.canvasId}`);
     const overlayRoot = getRequiredElement<HTMLElement>('#overlay-root');
 
-    const game = new Game(canvas, overlayRoot, DEFAULT_GAME_CONFIGURATION);
+    const game = new Game(canvas, overlayRoot, config);
     game.start();
 
     window.addEventListener('beforeunload', () => {
@@ -49,11 +73,28 @@ function bootstrap(): void {
 
     if (import.meta.env.DEV) {
       const debugHost = window as unknown as {
-        __ANGOLA_DEBUG__?: { getState: () => GameDebugState };
+        __ANGOLA_DEBUG__?: AngolaDebugHandle;
       };
-      debugHost.__ANGOLA_DEBUG__ = { getState: () => game.getDebugState() };
+      debugHost.__ANGOLA_DEBUG__ = {
+        getState: () => game.getDebugState(),
+        setQuality: (level) => {
+          game.setQuality(level);
+        },
+        teleport: (x, z, facingYaw) => {
+          game.teleportPlayer(x, z, facingYaw);
+        },
+        setCameraLook: (yaw, pitch) => {
+          game.setCameraLook(yaw, pitch);
+        },
+        inspectCamera: (position, target) => {
+          game.setInspectCamera(position, target);
+        },
+        clearInspectCamera: () => {
+          game.clearInspectCamera();
+        },
+      };
       console.info(
-        `[${DEFAULT_GAME_CONFIGURATION.name}] v${DEFAULT_GAME_CONFIGURATION.version} iniciado (dev).`,
+        `[${config.name}] v${config.version} iniciado (dev) — qualidade ${game.getQuality().label}.`,
       );
     }
   } catch (error) {

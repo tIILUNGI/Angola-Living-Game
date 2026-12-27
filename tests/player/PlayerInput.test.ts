@@ -156,6 +156,29 @@ describe('PlayerInput (DOM bindings)', () => {
     input.dispose();
   });
 
+  it('reads arrow keys through keyboard events', () => {
+    const { target, input } = createInput();
+    target.emit('keydown', key('ArrowUp'));
+    target.emit('keydown', key('ArrowLeft'));
+    expect(input.getAxes()).toEqual({ x: -1, z: 1 });
+    target.emit('keyup', key('ArrowUp'));
+    expect(input.getAxes()).toEqual({ x: -1, z: 0 });
+    input.dispose();
+  });
+
+  it('can be disabled to block movement while a modal map is open', () => {
+    const { target, input } = createInput();
+    target.emit('keydown', key('KeyW'));
+    input.setEnabled(false);
+    expect(input.getAxes()).toEqual({ x: 0, z: 0 });
+    target.emit('keydown', key('ArrowRight'));
+    expect(input.getAxes()).toEqual({ x: 0, z: 0 });
+    input.setEnabled(true);
+    target.emit('keydown', key('ArrowRight'));
+    expect(input.getAxes()).toEqual({ x: 1, z: 0 });
+    input.dispose();
+  });
+
   it('removes all listeners and clears state on dispose', () => {
     const { target, input } = createInput();
     target.emit('keydown', key('KeyW'));
@@ -165,5 +188,41 @@ describe('PlayerInput (DOM bindings)', () => {
     expect(target.listenerCount('keyup')).toBe(0);
     expect(target.listenerCount('blur')).toBe(0);
     expect(input.getAxes()).toEqual({ x: 0, z: 0 });
+  });
+
+  it('supports arrow keys as movement alternatives', () => {
+    const state = new InputState();
+    state.press('ArrowUp');
+    state.press('ArrowRight');
+    expect(state.getAxes()).toEqual({ x: 1, z: 1 });
+    state.release('ArrowUp');
+    state.press('ArrowDown');
+    expect(state.getAxes()).toEqual({ x: 1, z: -1 });
+    state.release('ArrowDown');
+    expect(state.getAxes()).toEqual({ x: 1, z: 0 });
+  });
+
+  it('combines WASD and arrows without exceeding axis magnitude', () => {
+    const state = new InputState();
+    state.press('KeyW');
+    state.press('ArrowUp');
+    state.press('KeyD');
+    expect(state.getAxes()).toEqual({ x: 1, z: 1 });
+  });
+
+  it('clears and blocks movement when disabled', () => {
+    const state = new InputState();
+    state.press('KeyW');
+    state.press('ShiftLeft');
+    state.press('Space');
+    state.setEnabled(false);
+    expect(state.getAxes()).toEqual({ x: 0, z: 0 });
+    expect(state.isRunning()).toBe(false);
+    expect(state.consumeJump()).toBe(false);
+    state.press('KeyD');
+    expect(state.getAxes()).toEqual({ x: 0, z: 0 });
+    state.setEnabled(true);
+    state.press('ArrowLeft');
+    expect(state.getAxes()).toEqual({ x: -1, z: 0 });
   });
 });

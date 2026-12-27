@@ -1,38 +1,31 @@
 import {
   ACESFilmicToneMapping,
-  AmbientLight,
-  Color,
-  DirectionalLight,
-  Fog,
-  GridHelper,
-  HemisphereLight,
-  Mesh,
-  MeshStandardMaterial,
   PerspectiveCamera,
-  PlaneGeometry,
   Scene,
   SRGBColorSpace,
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { LightingSystem } from '../environment/lighting/LightingSystem';
+import { getQualitySettings, type GraphicsQuality, type QualityLevel } from '../world/WorldConfiguration';
 import type { GameConfiguration } from './GameConfiguration';
 
+/**
+ * Owns the renderer, camera, scene and lighting system. World geometry is
+ * added by Game; this class only handles rendering and graphics quality.
+ */
 export class SceneManager {
   public readonly scene: Scene;
   public readonly camera: PerspectiveCamera;
   public readonly renderer: WebGLRenderer;
+  public readonly lighting: LightingSystem;
 
-  private readonly ground: Mesh<PlaneGeometry, MeshStandardMaterial>;
-  private readonly grid: GridHelper;
-  private readonly ambientLight: AmbientLight;
-  private readonly hemisphereLight: HemisphereLight;
-  private readonly directionalLight: DirectionalLight;
   private readonly resizeHandler: () => void;
+  private currentQuality: GraphicsQuality;
+  private disposed = false;
 
   public constructor(canvas: HTMLCanvasElement, config: GameConfiguration) {
     this.scene = new Scene();
-    this.scene.background = new Color(config.backgroundColor);
-    this.scene.fog = new Fog(config.fogColor, config.fogNear, config.fogFar);
 
     const aspect = this.getAspect(canvas);
     this.camera = new PerspectiveCamera(
@@ -53,44 +46,12 @@ export class SceneManager {
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, config.maxPixelRatio));
-    this.renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, config.maxPixelRatio));
+    this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
 
-    this.ambientLight = new AmbientLight(0xfff4df, 0.45);
-
-    this.hemisphereLight = new HemisphereLight(0xf6e7c8, 0x6e5b3a, 0.7);
-    this.hemisphereLight.position.set(0, 20, 0);
-
-    this.directionalLight = new DirectionalLight(0xfff1d6, 1.1);
-    this.directionalLight.position.set(10, 18, 8);
-
-    const groundGeometry = new PlaneGeometry(120, 120);
-    const groundMaterial = new MeshStandardMaterial({
-      color: 0x7a6a4a,
-      roughness: 1,
-      metalness: 0,
-    });
-    this.ground = new Mesh(groundGeometry, groundMaterial);
-    this.ground.rotation.x = -Math.PI / 2;
-    this.ground.receiveShadow = true;
-    this.ground.name = 'ground';
-
-    this.grid = new GridHelper(120, 60, 0x8c7a56, 0x8c7a56);
-    const gridMaterials = Array.isArray(this.grid.material)
-      ? this.grid.material
-      : [this.grid.material];
-    for (const material of gridMaterials) {
-      material.transparent = true;
-      material.opacity = 0.18;
-    }
-    this.grid.position.y = 0.01;
-
-    this.scene.add(this.ambientLight);
-    this.scene.add(this.hemisphereLight);
-    this.scene.add(this.directionalLight);
-    this.scene.add(this.directionalLight.target);
-    this.scene.add(this.ground);
-    this.scene.add(this.grid);
+    this.lighting = new LightingSystem(this.scene, this.renderer, config.lighting);
+    this.currentQuality = getQualitySettings(config.quality);
+    this.lighting.applyQuality(this.currentQuality);
 
     this.resizeHandler = () => {
       this.handleResize();
@@ -99,6 +60,21 @@ export class SceneManager {
 
     // Apply initial sizing in case layout settled after construction.
     this.handleResize();
+  }
+
+  public get quality(): GraphicsQuality {
+    return this.currentQuality;
+  }
+
+  /** Switches pixel ratio, shadows, anisotropy-related settings and fog live. */
+  public applyQuality(level: QualityLevel): GraphicsQuality {
+    const quality = getQualitySettings(level);
+    this.currentQuality = quality;
+    const deviceRatio = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    this.renderer.setPixelRatio(Math.min(deviceRatio, quality.pixelRatio));
+    this.lighting.applyQuality(quality);
+    this.handleResize();
+    return quality;
   }
 
   public render(): void {
@@ -120,32 +96,18 @@ export class SceneManager {
   }
 
   public dispose(): void {
-    window.removeEventListener('resize', this.resizeHandler);
-
-    this.scene.remove(this.ground);
-    this.scene.remove(this.grid);
-    this.scene.remove(this.ambientLight);
-    this.scene.remove(this.hemisphereLight);
-    this.scene.remove(this.directionalLight);
-    this.scene.remove(this.directionalLight.target);
-
-    this.ground.geometry.dispose();
-    this.ground.material.dispose();
-
-    this.grid.geometry.dispose();
-    const gridMaterials = Array.isArray(this.grid.material)
-      ? this.grid.material
-      : [this.grid.material];
-    for (const material of gridMaterials) {
-      material.dispose();
+    if (this.disposed) {
+      return;
     }
-
+    this.disposed = true;
+    window.removeEventListener('resize', this.resizeHandler);
+    this.lighting.dispose();
     this.renderer.dispose();
   }
 
   private getAspect(canvas: HTMLCanvasElement): number {
-    const width = canvas.clientWidth || window.innerWidth || 1;
-    const height = canvas.clientHeight || window.innerHeight || 1;
+    const width = canvas.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0) || 1;
+    const height = canvas.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 0) || 1;
     return width / height;
   }
 }

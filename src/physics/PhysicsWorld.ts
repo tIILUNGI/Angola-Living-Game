@@ -11,6 +11,11 @@ export interface CollisionResult {
   hitHorizontalZ: boolean;
   /** True when the position is resting on (or was clamped to) the ground. */
   onGround: boolean;
+  /**
+   * Optional height of the walkable surface under the resolved position
+   * (sidewalks/plaza are raised 0.14 m in Stage 3). Omitted by flat solvers.
+   */
+  groundHeight?: number;
 }
 
 /**

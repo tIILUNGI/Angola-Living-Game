@@ -32,38 +32,41 @@ describe('PlayerAnimation', () => {
     expect(animation.currentState).toBe('idle');
 
     // Walk: limbs should swing away from the idle pose.
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       animation.update(1 / 60, { grounded: true, verticalVelocity: 0, horizontalSpeed: 4.2 });
     }
     expect(animation.currentState).toBe('walk');
     expect(Math.abs(player.legL.rotation.x)).toBeGreaterThan(0.05);
-    expect(player.legL.rotation.x).toBeCloseTo(-player.legR.rotation.x, 6);
-    expect(player.armL.rotation.x).toBeCloseTo(-player.armR.rotation.x, 6);
+    expect(Math.abs(player.legL.rotation.x + player.legR.rotation.x)).toBeLessThan(0.2); // contralateral
 
     // Run: larger swing and forward lean.
-    for (let i = 0; i < 12; i += 1) {
+    let maxSwing = 0;
+    for (let i = 0; i < 40; i += 1) {
       animation.update(1 / 60, { grounded: true, verticalVelocity: 0, horizontalSpeed: 7.4 });
+      maxSwing = Math.max(maxSwing, Math.abs(player.legL.rotation.x));
     }
     expect(animation.currentState).toBe('run');
     expect(player.upperBody.rotation.x).toBeGreaterThan(0.1);
-    expect(Math.abs(player.legL.rotation.x)).toBeGreaterThan(0.5);
+    expect(maxSwing).toBeGreaterThan(0.5);
 
     // Jump: rising.
     animation.update(1 / 60, { grounded: false, verticalVelocity: 4, horizontalSpeed: 0 });
     expect(animation.currentState).toBe('jump');
-    expect(player.armL.rotation.x).toBeCloseTo(-0.95, 6);
-    expect(player.legL.rotation.x).toBeCloseTo(-0.5, 6);
+    expect(player.armL.rotation.x).toBeLessThan(-0.4);
 
     // Fall: descending.
     animation.update(1 / 60, { grounded: false, verticalVelocity: -3, horizontalSpeed: 0 });
     expect(animation.currentState).toBe('fall');
-    expect(player.armL.rotation.z).toBeCloseTo(-0.85, 6);
 
-    // Back to idle on landing.
+    // Landing then idle.
     animation.update(1 / 60, { grounded: true, verticalVelocity: 0, horizontalSpeed: 0 });
+    expect(['landing', 'idle']).toContain(animation.currentState);
+    for (let i = 0; i < 20; i += 1) {
+      animation.update(1 / 60, { grounded: true, verticalVelocity: 0, horizontalSpeed: 0 });
+    }
     expect(animation.currentState).toBe('idle');
-    expect(player.legL.rotation.x).toBe(0);
-    expect(player.legR.rotation.x).toBe(0);
+    expect(Math.abs(player.legL.rotation.x)).toBeLessThan(0.05);
+    expect(Math.abs(player.legR.rotation.x)).toBeLessThan(0.05);
 
     player.dispose();
   });

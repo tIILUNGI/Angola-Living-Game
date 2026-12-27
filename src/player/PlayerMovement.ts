@@ -85,7 +85,9 @@ export class PlayerMovement {
   public facingYaw: number;
 
   private readonly config: PlayerConfiguration;
-  private readonly world: PhysicsWorld;
+  public world: PhysicsWorld;
+  /** Top of the walkable surface currently under the player (sidewalk/plaza/road). */
+  private supportSurfaceY: number;
 
   public constructor(
     config: PlayerConfiguration,
@@ -100,6 +102,7 @@ export class PlayerMovement {
       z: start.z ?? 0,
     };
     this.facingYaw = start.facingYaw ?? Math.PI;
+    this.supportSurfaceY = world.groundY;
     if (this.position.y > world.groundY) {
       this.grounded = false;
     }
@@ -107,6 +110,11 @@ export class PlayerMovement {
 
   public get groundY(): number {
     return this.world.groundY;
+  }
+
+  /** Height of the surface under the player; used to seat the visual model. */
+  public get groundHeight(): number {
+    return this.supportSurfaceY;
   }
 
   public get horizontalSpeed(): number {
@@ -153,6 +161,7 @@ export class PlayerMovement {
     this.position.y += this.velocity.y * dt;
     this.position.z += (previousVelocityZ + this.velocity.z) * 0.5 * dt;
 
+    const wasGrounded = this.grounded;
     const collision = this.world.resolve(this.position, this.config.radius);
     if (collision.hitHorizontalX) {
       this.velocity.x = 0;
@@ -161,10 +170,29 @@ export class PlayerMovement {
       this.velocity.z = 0;
     }
 
+    this.supportSurfaceY = collision.groundHeight ?? this.world.groundY;
+
     if (collision.onGround) {
+      // Raised walkable surfaces (sidewalks, plaza) snap the feet to their
+      // height: stepping up a 0.14 m curb works while walking, not while
+      // jumping over it.
+      if (collision.groundHeight !== undefined) {
+        this.position.y = collision.groundHeight;
+      }
       if (this.velocity.y < 0) {
         this.velocity.y = 0;
       }
+      this.grounded = true;
+    } else if (
+      wasGrounded &&
+      this.velocity.y <= 0 &&
+      collision.groundHeight !== undefined &&
+      this.position.y - collision.groundHeight <= 0.3
+    ) {
+      // Walking down a curb: stay grounded and follow the lower surface
+      // instead of starting a short fall.
+      this.position.y = collision.groundHeight;
+      this.velocity.y = 0;
       this.grounded = true;
     } else {
       this.grounded = false;

@@ -2,8 +2,9 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { Player } from './Player';
 import { PlayerAnimation, type PlayerAnimationState } from './PlayerAnimation';
 import type { PlayerInput } from './PlayerInput';
-import { PlayerMovement } from './PlayerMovement';
+import { PlayerMovement, type StartTransform } from './PlayerMovement';
 import type { PlayerConfiguration } from './PlayerConfiguration';
+import type { PlayerAppearance } from './appearance/PlayerAppearance';
 
 export interface PlayerDebugState {
   readonly position: { x: number; y: number; z: number };
@@ -12,6 +13,7 @@ export interface PlayerDebugState {
   readonly horizontalSpeed: number;
   readonly facingYaw: number;
   readonly animationState: PlayerAnimationState;
+  readonly appearance: PlayerAppearance;
 }
 
 /**
@@ -22,7 +24,7 @@ export class PlayerController {
   public readonly movement: PlayerMovement;
   public readonly view: Player;
   public readonly animation: PlayerAnimation;
-  private readonly input: PlayerInput;
+  public readonly input: PlayerInput;
   private disposed = false;
 
   public constructor(
@@ -30,10 +32,11 @@ export class PlayerController {
     world: PhysicsWorld,
     input: PlayerInput,
     view: Player = new Player(),
+    start: StartTransform = {},
   ) {
     this.input = input;
     this.view = view;
-    this.movement = new PlayerMovement(config, world);
+    this.movement = new PlayerMovement(config, world, start);
     this.animation = new PlayerAnimation(view, {
       idleSpeedThreshold: config.idleSpeedThreshold,
       runSpeedThreshold: config.runSpeedThreshold,
@@ -60,7 +63,7 @@ export class PlayerController {
       pos.y,
       pos.z,
       this.movement.facingYaw,
-      this.movement.groundY,
+      this.movement.groundHeight,
     );
 
     this.animation.update(deltaSeconds, {
@@ -80,7 +83,16 @@ export class PlayerController {
       horizontalSpeed: this.movement.horizontalSpeed,
       facingYaw: this.movement.facingYaw,
       animationState: this.animation.currentState,
+      appearance: this.view.getAppearance(),
     };
+  }
+
+  public setCollision(world: PhysicsWorld): void {
+    this.movement.world = world;
+  }
+
+  public applyAppearance(appearance: { shirtColor: number; pantsColor: number; shoesColor: number }): void {
+    this.view.applyAppearance(appearance);
   }
 
   public dispose(): void {

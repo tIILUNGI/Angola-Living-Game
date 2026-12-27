@@ -1,4 +1,8 @@
 import {
+  DEFAULT_LIGHTING_CONFIGURATION,
+  type LightingConfiguration,
+} from '../environment/lighting/LightingSystem';
+import {
   DEFAULT_PLAYER_CONFIGURATION,
   type PlayerConfiguration,
 } from '../player/PlayerConfiguration';
@@ -6,12 +10,23 @@ import {
   DEFAULT_CAMERA_CONFIGURATION,
   type ThirdPersonCameraConfiguration,
 } from '../world/CameraConfiguration';
+import {
+  DEFAULT_QUALITY_LEVEL,
+  DISTRICT_HALF_EXTENT,
+  PLAZA_HEIGHT,
+  SIDEWALK_HEIGHT,
+  type QualityLevel,
+} from '../world/WorldConfiguration';
 
 export interface WorldConfiguration {
   /** Ground plane height (metres). */
   readonly groundY: number;
   /** Half-size of the square playable area (metres). */
   readonly halfExtent: number;
+  /** Height of raised sidewalks, plazas and curbs (metres). */
+  readonly sidewalkHeight: number;
+  /** Height of the raised public plaza slab (metres). */
+  readonly plazaHeight: number;
 }
 
 export interface GameConfiguration {
@@ -30,28 +45,40 @@ export interface GameConfiguration {
   readonly cameraFar: number;
   readonly showFpsMonitor: boolean;
   readonly showControlsHint: boolean;
+  /** Graphics preset active at start-up (`?quality=` or keys 1/2/3). */
+  readonly quality: QualityLevel;
+  readonly lighting: LightingConfiguration;
   readonly world: WorldConfiguration;
   readonly player: PlayerConfiguration;
   readonly camera: ThirdPersonCameraConfiguration;
 }
 
+const LIGHTING = DEFAULT_LIGHTING_CONFIGURATION;
+
 export const DEFAULT_GAME_CONFIGURATION: GameConfiguration = {
   name: 'ANGOLA LIFE',
-  version: '0.2.0',
+  version: '0.3.3',
   canvasId: 'game-canvas',
   fixedTimeStep: 1 / 60,
   maxDeltaSeconds: 0.1,
   maxPixelRatio: 2,
-  backgroundColor: 0xc9b48a,
-  fogColor: 0xc9b48a,
-  fogNear: 20,
-  fogFar: 120,
+  backgroundColor: LIGHTING.skyHorizon,
+  fogColor: LIGHTING.fogColor,
+  fogNear: LIGHTING.fogNear,
+  fogFar: LIGHTING.fogFar,
   cameraFov: 60,
   cameraNear: 0.1,
-  cameraFar: 300,
+  cameraFar: 900,
   showFpsMonitor: import.meta.env.DEV,
   showControlsHint: true,
-  world: { groundY: 0, halfExtent: 40 },
+  quality: DEFAULT_QUALITY_LEVEL,
+  lighting: LIGHTING,
+  world: {
+    groundY: 0,
+    halfExtent: DISTRICT_HALF_EXTENT,
+    sidewalkHeight: SIDEWALK_HEIGHT,
+    plazaHeight: PLAZA_HEIGHT,
+  },
   player: DEFAULT_PLAYER_CONFIGURATION,
   camera: DEFAULT_CAMERA_CONFIGURATION,
 };

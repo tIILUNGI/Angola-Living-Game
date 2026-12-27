@@ -1,0 +1,26 @@
+﻿export const MAP_CONFIG = {
+  minimapSize: 190,
+  minimapPadding: 10,
+  minimapWorldRadius: 95, // metres shown around player
+  expandedSize: 720,
+  minZoom: 0.6,
+  maxZoom: 3.0,
+  zoomStep: 0.15,
+  colors: {
+    background: 'rgba(20, 28, 24, 0.82)',
+    road: '#6b6a64',
+    roadMain: '#8a877f',
+    sidewalk: '#9a968d',
+    building: '#8b6a4f',
+    buildingFill: '#7a6658',
+    plaza: '#8e8a72',
+    water: '#4f8fb0',
+    player: '#f4e04a',
+    playerStroke: '#1a1a14',
+    destination: '#ff5a3d',
+    route: '#4fd6ff',
+    poi: '#f2c14e',
+    text: '#f5efe6',
+    grid: 'rgba(255,255,255,0.06)',
+  },
+} as const;

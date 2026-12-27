@@ -37,12 +37,33 @@
 - [x] Typecheck, testes e build de produção
 - [x] Documentação atualizada
 
-## Stage 3 — First City Block (aguarda aprovação)
-- [ ] Ruas/passeios/edifícios/props
-- [ ] Ambiente urbano inspirado em Luanda
-- [ ] Otimização básica de cena
+## Stage 3 — First City Block: Bairro Nova Esperança (implementado; aguarda aprovação)
+- [x] Plano urbanístico documentado antes da construção (`docs/STAGE_3_WORLD_DESIGN.md`) e dados declarativos (`src/data/world/bairro-nova-esperanca.ts`)
+- [x] Sistema modular de ruas, passeios, lancis, sarjetas, cruzamentos e marcações (`RoadLayout`, `RoadSystem`)
+- [x] 11 edifícios modulares e variados (A/B/C/D/E) com fachada em profundidade (`BuildingFactory`, `BuildingSystem`)
+- [x] Largo da Esperança com fonte, bancos, plantadores, lanternas, árvores e quiosque
+- [x] Mercado informal (3 bancas), 3 quintais murados com portões metálicos fechados
+- [x] Elementos ambientais: 30 candeeiros, 7 postes + cabos aéreos, 3 contentores, 8 tampas, pilaretes, sarjetas, 37 árvores, 19 arbustos
+- [x] Identidade angolana: rebocos coloridos, telha/zinco, betão à vista, caixas d'água, varandas, grades, letreiros fictícios
+- [x] Materiais e texturas procedurais partilhados (`MaterialLibrary`, `StaticMeshBuilder`) — sem assets externos
+- [x] Iluminação e atmosfera de dia angolano (`LightingSystem`: céu, sol, sombras estáticas, ambiente, hemisférica, fog)
+- [x] Colisão do jogador com edifícios, muros, portões, props e limites + subida/descida de passeios (`StaticCollisionWorld`)
+- [x] Oclusão da câmara por edifícios/props grandes (`CameraCollision`, integração no `CameraController`)
+- [x] Presets gráficos Baixa/Média/Alta em runtime (teclas `1`/`2`/`3` e `?quality=`)
+- [x] Otimização: geometria fundida por material, sombras estáticas, materiais/texturas reutilizados, dispose completo
+- [x] Testes: 104 novos testes (total 149) — layout, ruas, edifícios, materiais, colisão, câmara, navegação no bairro, qualidade/iluminação, configuração
+- [x] Validação no browser (60 FPS nos 3 presets em Intel Iris Xe) e 20 capturas reais em `docs/screenshots/stage3/`
+- [x] Typecheck, testes, build de produção e documentação atualizada
 
-## Stage 4 — NPC and Interaction
+## Stage 3.2 ? Prenda Expansion / Minimap / Navigation (implementado)
+- [x] Expans?o visual do Prenda com proveni?ncia (procedural-fill)
+- [x] Minimapa + mapa expandido (sele??o de destino)
+- [x] Navega??o pedonal A*
+- [x] Setas direcionais + bloqueio com mapa aberto
+- [x] Evolu??o visual do personagem + landing
+- [x] Testes/typecheck/build/valida??o browser
+
+## Stage 4 — NPC and Interaction (não iniciado)
 - [ ] NPCs
 - [ ] Deteção de interação
 - [ ] Diálogo funcional

@@ -1,7 +1,7 @@
 {
   "name": "angola-life",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.3",
   "type": "module",
   "description": "ANGOLA LIFE - 3D open-world life simulation (MVP foundation)",
   "scripts": {
@@ -22,3 +22,4 @@
     "vitest": "~4.1.12"
   }
 }
+

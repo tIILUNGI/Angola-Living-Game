@@ -3,9 +3,15 @@ const HANDLED_CODES = new Set([
   'KeyS',
   'KeyA',
   'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
   'ShiftLeft',
   'ShiftRight',
   'Space',
+  'KeyE',
+  'KeyV',
 ]);
 
 export interface MoveAxes {
@@ -20,13 +26,22 @@ export interface MoveAxes {
 export class InputState {
   private readonly pressed = new Set<string>();
   private jumpQueued = false;
+  private interactQueued = false;
+  private viewToggleQueued = false;
+  private enabled = true;
 
   public press(code: string): void {
-    if (!HANDLED_CODES.has(code)) {
+    if (!HANDLED_CODES.has(code) || !this.enabled) {
       return;
     }
     if (code === 'Space' && !this.pressed.has('Space')) {
       this.jumpQueued = true;
+    }
+    if (code === 'KeyE' && !this.pressed.has('KeyE')) {
+      this.interactQueued = true;
+    }
+    if (code === 'KeyV' && !this.pressed.has('KeyV')) {
+      this.viewToggleQueued = true;
     }
     this.pressed.add(code);
   }
@@ -38,6 +53,19 @@ export class InputState {
   public clear(): void {
     this.pressed.clear();
     this.jumpQueued = false;
+    this.interactQueued = false;
+    this.viewToggleQueued = false;
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    if (!enabled) {
+      this.clear();
+    }
+  }
+
+  public isEnabled(): boolean {
+    return this.enabled;
   }
 
   public isPressed(code: string): boolean {
@@ -45,12 +73,22 @@ export class InputState {
   }
 
   public getAxes(): MoveAxes {
-    const x = (this.pressed.has('KeyD') ? 1 : 0) - (this.pressed.has('KeyA') ? 1 : 0);
-    const z = (this.pressed.has('KeyW') ? 1 : 0) - (this.pressed.has('KeyS') ? 1 : 0);
+    if (!this.enabled) {
+      return { x: 0, z: 0 };
+    }
+    const right = this.pressed.has('KeyD') || this.pressed.has('ArrowRight');
+    const left = this.pressed.has('KeyA') || this.pressed.has('ArrowLeft');
+    const forward = this.pressed.has('KeyW') || this.pressed.has('ArrowUp');
+    const back = this.pressed.has('KeyS') || this.pressed.has('ArrowDown');
+    const x = (right ? 1 : 0) - (left ? 1 : 0);
+    const z = (forward ? 1 : 0) - (back ? 1 : 0);
     return { x, z };
   }
 
   public isRunning(): boolean {
+    if (!this.enabled) {
+      return false;
+    }
     return this.pressed.has('ShiftLeft') || this.pressed.has('ShiftRight');
   }
 
@@ -58,7 +96,21 @@ export class InputState {
   public consumeJump(): boolean {
     const queued = this.jumpQueued;
     this.jumpQueued = false;
-    return queued;
+    return this.enabled ? queued : false;
+  }
+
+  /** Returns true once per E press (edge triggered). Ignored while disabled. */
+  public consumeInteract(): boolean {
+    const queued = this.interactQueued;
+    this.interactQueued = false;
+    return this.enabled ? queued : false;
+  }
+
+  /** Returns true once per V press (edge triggered). Ignored while disabled. */
+  public consumeViewToggle(): boolean {
+    const queued = this.viewToggleQueued;
+    this.viewToggleQueued = false;
+    return this.enabled ? queued : false;
   }
 }
 
@@ -99,6 +151,22 @@ export class PlayerInput {
     return this.state.consumeJump();
   }
 
+  public consumeInteract(): boolean {
+    return this.state.consumeInteract();
+  }
+
+  public consumeViewToggle(): boolean {
+    return this.state.consumeViewToggle();
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.state.setEnabled(enabled);
+  }
+
+  public isEnabled(): boolean {
+    return this.state.isEnabled();
+  }
+
   public getState(): InputState {
     return this.state;
   }
@@ -119,8 +187,11 @@ export class PlayerInput {
     if (!HANDLED_CODES.has(event.code)) {
       return;
     }
-    if (event.code === 'Space' && typeof event.preventDefault === 'function') {
-      event.preventDefault();
+    if (typeof event.preventDefault === 'function') {
+      // Prevent page scrolling for arrows/space while the game owns these keys.
+      if (event.code === 'Space' || event.code.startsWith('Arrow')) {
+        event.preventDefault();
+      }
     }
     if (event.repeat) {
       return;
