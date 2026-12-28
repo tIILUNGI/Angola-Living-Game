@@ -71,7 +71,7 @@ function bootstrap(): void {
       game.dispose();
     });
 
-    if (import.meta.env.DEV) {
+    {
       const debugHost = window as unknown as {
         __ANGOLA_DEBUG__?: AngolaDebugHandle;
       };
@@ -93,9 +93,9 @@ function bootstrap(): void {
           game.clearInspectCamera();
         },
       };
-      console.info(
-        `[${config.name}] v${config.version} iniciado (dev) — qualidade ${game.getQuality().label}.`,
-      );
+      if (import.meta.env.DEV) {
+        console.info(`[${config.name}] v${config.version} iniciado (dev) - qualidade ${game.getQuality().label}.`);
+      }
     }
   } catch (error) {
     const message =

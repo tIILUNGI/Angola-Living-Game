@@ -36,6 +36,7 @@ import { CANTINA_INTERIOR, createCantinaInteraction } from '../world/properties/
 import { CantinaShopUI } from '../interface/CantinaShopUI';
 import { LOTE11_ROOFTOP } from '../world/properties/Lote11Rooftop';
 import { buildSeatPoints, SeatController, type SeatPoint } from '../systems/SeatSystem';
+import { NPCManager } from '../npc/NPCManager';
 import {
   getQualitySettings,
   qualityFromDigit,
@@ -73,6 +74,11 @@ export interface GameDebugState {
     readonly destination: { x: number; z: number } | null;
     readonly routePoints: number;
   };
+  readonly npcs: {
+    readonly total: number;
+    readonly active: number;
+    readonly sleeping: number;
+  };
   readonly interior: string | null;
   readonly timeOfDay: TimeOfDay;
 }
@@ -105,6 +111,7 @@ export class Game {
   private readonly cantinaInteraction = createCantinaInteraction();
   private readonly cantinaShop = new CantinaShopUI();
   private readonly seatController = new SeatController();
+  private readonly npcs: NPCManager;
   private readonly transitionFade: HTMLDivElement = document.createElement('div');
   private activeRooftopId: string | null = null;
   /** Active interior session: instance + world exit target (typed, no hidden fields). */
@@ -282,9 +289,17 @@ export class Game {
     );
     this.interaction = new InteractionController();
     this.interaction.setPoints([this.playerHomeInteraction, this.supermarketInteraction, this.cantinaInteraction, this.privateHouseInteraction]);
-    this.seatController.setPoints(buildSeatPoints(WORLD_DATA.benches, (x, z) =>
+    const seatPoints = buildSeatPoints(WORLD_DATA.benches, (x, z) =>
       this.world.collision.groundHeightAt(x, z),
-    ));
+    );
+    this.seatController.setPoints(seatPoints);
+    this.npcs = new NPCManager({
+      parent: this.world.root,
+      world: this.world.collision,
+      grid: navGrid,
+      seatRegistry: this.seatController.getRegistry(),
+      seats: seatPoints,
+    });
     this.interiorController = new InteriorController();
     this.interiorController.register(PLAYER_HOME_INTERIOR);
     this.interiorController.register(SUPERMARKET_INTERIOR);
@@ -398,6 +413,7 @@ export class Game {
     this.navHud.dispose();
     this.wardrobe.dispose();
     this.interiorController.dispose(this.sceneManager.scene);
+    this.npcs.dispose();
     this.player.dispose();
     this.cameraController.dispose();
     this.world.dispose();
@@ -442,6 +458,10 @@ export class Game {
         destination: nav.destination ? { x: nav.destination.x, z: nav.destination.z } : null,
         routePoints: nav.route.length,
       },
+      npcs: (() => {
+        const n = this.npcs.getDebugState({ x: this.player.movement.position.x, z: this.player.movement.position.z });
+        return { total: n.total, active: n.active, sleeping: n.sleeping };
+      })(),
       interior: this.interiorController.getActiveId(),
       timeOfDay: this.sceneManager.lighting.getTimeOfDay(),
     };
@@ -494,6 +514,7 @@ export class Game {
     }
     const pos = this.player.movement.position;
     const inside = this.interiorController.isInside();
+    this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, { paused: inside });
 
     // Interior exit/furniture prompts vs. world prompts and navigation.
     if (inside) {
