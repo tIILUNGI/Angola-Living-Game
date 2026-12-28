@@ -1,4 +1,7 @@
-﻿export interface NPCConfiguration {
+﻿export type NPCDensityProfile = 'low' | 'medium' | 'high';
+
+export interface NPCConfiguration {
+  readonly density: NPCDensityProfile;
   readonly maxActive: number;
   /** Full simulation distance from player (metres). */
   readonly activeRadius: number;
@@ -23,22 +26,31 @@
   readonly separationRadius: number;
 }
 
-export const DEFAULT_NPC_CONFIGURATION: NPCConfiguration = {
-  maxActive: 12,
-  activeRadius: 85,
-  sleepRadius: 150,
-  idleRadius: 55,
-  walkSpeed: 1.1,
-  turnSpeed: 5.5,
-  arrivalDistance: 0.5,
-  minIdleSeconds: 0.8,
-  maxIdleSeconds: 2.8,
-  minWaitSeconds: 0.6,
-  maxWaitSeconds: 1.8,
-  minObserveSeconds: 0.8,
-  maxObserveSeconds: 2.6,
-  wanderRadius: 12,
-  maxPathSearchRadius: 24,
-  farUpdateInterval: 0.25,
-  separationRadius: 0.9,
+export const NPC_DENSITY_PRESETS: Record<NPCDensityProfile, Pick<NPCConfiguration, 'density' | 'maxActive' | 'activeRadius' | 'sleepRadius' | 'idleRadius' | 'farUpdateInterval'>> = {
+  low: { density: 'low', maxActive: 12, activeRadius: 80, sleepRadius: 145, idleRadius: 50, farUpdateInterval: 0.3 },
+  medium: { density: 'medium', maxActive: 20, activeRadius: 90, sleepRadius: 160, idleRadius: 60, farUpdateInterval: 0.25 },
+  high: { density: 'high', maxActive: 28, activeRadius: 100, sleepRadius: 170, idleRadius: 70, farUpdateInterval: 0.2 },
 };
+
+export function resolveNPCConfiguration(profile: NPCDensityProfile = 'medium', overrides: Partial<NPCConfiguration> = {}): NPCConfiguration {
+  const preset = NPC_DENSITY_PRESETS[profile];
+  return {
+    ...preset,
+    walkSpeed: 1.1,
+    turnSpeed: 5.5,
+    arrivalDistance: 0.5,
+    minIdleSeconds: 0.8,
+    maxIdleSeconds: 2.8,
+    minWaitSeconds: 0.6,
+    maxWaitSeconds: 1.8,
+    minObserveSeconds: 0.8,
+    maxObserveSeconds: 2.6,
+    wanderRadius: 12,
+    maxPathSearchRadius: 24,
+    separationRadius: 0.9,
+    ...overrides,
+    density: profile,
+  };
+}
+
+export const DEFAULT_NPC_CONFIGURATION: NPCConfiguration = resolveNPCConfiguration('medium');

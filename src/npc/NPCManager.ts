@@ -4,7 +4,7 @@ import type { NavigationGrid } from '../navigation/NavigationGrid';
 import type { StaticCollisionWorld } from '../physics/StaticCollisionWorld';
 import type { SeatPoint, SeatRegistry } from '../systems/SeatSystem';
 import { NPCController } from './NPCController';
-import { DEFAULT_NPC_CONFIGURATION, type NPCConfiguration } from './NPCConfiguration';
+import { DEFAULT_NPC_CONFIGURATION, resolveNPCConfiguration, type NPCConfiguration, type NPCDensityProfile } from './NPCConfiguration';
 import { NPCRegistry } from './NPCRegistry';
 import { createNPCSharedResources, type NPCSharedResources } from './NPCRig';
 import { PRENDA_NPC_DEFINITIONS } from './NPCSpawnCatalog';
@@ -16,6 +16,7 @@ export interface NPCManagerOptions {
   readonly grid: NavigationGrid;
   readonly seatRegistry: SeatRegistry;
   readonly seats: readonly SeatPoint[];
+  readonly density?: NPCDensityProfile;
   readonly config?: Partial<NPCConfiguration>;
   readonly definitions?: readonly NPCDefinition[];
 }
@@ -69,7 +70,8 @@ export class NPCManager {
   private disposed = false;
 
   public constructor(options: NPCManagerOptions) {
-    this.config = { ...DEFAULT_NPC_CONFIGURATION, ...(options.config ?? {}) };
+    const density = options.density ?? options.config?.density ?? DEFAULT_NPC_CONFIGURATION.density;
+    this.config = { ...resolveNPCConfiguration(density), ...(options.config ?? {}), density };
     this.world = options.world;
     this.grid = options.grid;
     this.seatRegistry = options.seatRegistry;
