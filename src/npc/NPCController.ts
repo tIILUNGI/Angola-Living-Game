@@ -46,6 +46,9 @@ export class NPCController {
   private lastX = 0;
   private lastZ = 0;
   private socialPartnerId: string | null = null;
+  private queuePointId: string | null = null;
+  private queueFaceX = 0;
+  private queueFaceZ = 0;
 
   public constructor(def: NPCDefinition, shared: NPCSharedResources, world: StaticCollisionWorld) {
     this.def = def;
@@ -141,7 +144,9 @@ export class NPCController {
       this.movement.horizontalSpeed = 0;
       this.movement.clearPath();
       this.movement.snapGround();
-      if (this.stateMachine.getStateTime() >= this.stateDuration) {
+      if (this.queuePointId) {
+        this.faceToward(this.queueFaceX, this.queueFaceZ);
+      } else if (this.stateMachine.getStateTime() >= this.stateDuration) {
         this.chooseNextState(ctx);
       }
     } else if (state === 'walking' || state === 'wandering') {
@@ -159,7 +164,13 @@ export class NPCController {
       if (arrived || this.stuckTime > 2.0) {
         this.stuckTime = 0;
         this.movement.clearPath();
-        this.chooseNextState(ctx);
+        if (this.queuePointId) {
+          this.faceToward(this.queueFaceX, this.queueFaceZ);
+          this.stateMachine.transition('queueing');
+          this.stateDuration = 999;
+        } else {
+          this.chooseNextState(ctx);
+        }
       }
     } else {
       this.movement.horizontalSpeed = 0;
@@ -178,7 +189,7 @@ export class NPCController {
 
   public canSocialize(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.reservedSeatId && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
+    return this.active && !this.reservedSeatId && !this.queuePointId && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
   }
 
   public isTalking(): boolean {
@@ -219,7 +230,7 @@ export class NPCController {
 
   public canDoCommerce(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.reservedSeatId && !this.socialPartnerId && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
+    return this.active && !this.reservedSeatId && !this.socialPartnerId && !this.queuePointId && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
   }
 
   public beginQueueing(durationSeconds: number, faceX: number, faceZ: number): boolean {
@@ -255,6 +266,77 @@ export class NPCController {
     this.stateMachine.transition('wandering');
     this.stateDuration = 999;
     return true;
+  }
+
+  public getQueuePointId(): string | null { return this.queuePointId; }
+  public isInQueue(): boolean { return this.queuePointId !== null; }
+
+  public assignQueueSlot(grid: NavigationGrid, pointId: string, slotX: number, slotZ: number, faceX: number, faceZ: number): boolean {
+    this.queuePointId = pointId;
+    this.queueFaceX = faceX;
+    this.queueFaceZ = faceZ;
+    const dist = Math.hypot(slotX - this.movement.x, slotZ - this.movement.z);
+    if (dist <= 0.55) {
+      this.movement.clearPath();
+      this.movement.horizontalSpeed = 0;
+      this.faceToward(faceX, faceZ);
+      this.stateMachine.transition('queueing');
+      this.stateDuration = 999;
+      return true;
+    }
+    const ok = this.movement.setPathTo(grid, { x: slotX, z: slotZ });
+    if (!ok) {
+      // fallback: still mark as queueing near current spot to avoid invalid state
+      this.faceToward(faceX, faceZ);
+      this.stateMachine.transition('queueing');
+      this.stateDuration = 999;
+      return true;
+    }
+    this.stateMachine.transition('walking');
+    this.stateDuration = 999;
+    return true;
+  }
+
+  public holdQueueSlot(faceX: number, faceZ: number): void {
+    if (!this.queuePointId) return;
+    this.queueFaceX = faceX;
+    this.queueFaceZ = faceZ;
+    const s = this.stateMachine.getState();
+    if (s !== 'walking' && s !== 'wandering' && s !== 'shopping') {
+      this.faceToward(faceX, faceZ);
+      if (s !== 'queueing') this.stateMachine.transition('queueing');
+      this.stateDuration = 999;
+    }
+  }
+
+  public beginQueueService(faceX: number, faceZ: number): void {
+    if (!this.queuePointId) return;
+    this.queueFaceX = faceX;
+    this.queueFaceZ = faceZ;
+    this.movement.clearPath();
+    this.movement.horizontalSpeed = 0;
+    this.faceToward(faceX, faceZ);
+    this.stateMachine.transition('shopping');
+    this.stateDuration = 999;
+  }
+
+  public clearQueueState(): void {
+    this.queuePointId = null;
+  }
+
+  public finishQueue(): void {
+    this.queuePointId = null;
+    const s = this.stateMachine.getState();
+    if (s === 'queueing' || s === 'shopping') {
+      this.stateMachine.transition('idle');
+      this.stateDuration = 0.2;
+    }
+  }
+
+  private faceToward(faceX: number, faceZ: number): void {
+    const dx = faceX - this.movement.x;
+    const dz = faceZ - this.movement.z;
+    if (Math.hypot(dx, dz) > 0.01) this.movement.facingYaw = Math.atan2(dx, dz);
   }
 
   private applySeparation(ctx: NPCControllerContext): void {
@@ -304,6 +386,9 @@ export class NPCController {
     }
     if (current === 'talking') {
       this.socialPartnerId = null;
+    }
+    if (current === 'queueing' || current === 'shopping') {
+      this.queuePointId = null;
     }
 
     const next = pickNextNpcState(current, ctx.rand);
