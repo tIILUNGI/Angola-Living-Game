@@ -978,7 +978,11 @@ export class Game {
       resident: ['Está-se bem, vizinho.', 'Aqui no Prenda a gente conhece-se.', 'Mais tarde nos vemos por aí.'],
     };
     const lines = linesByRole[role] ?? linesByRole.resident;
-    const pick = lines[Math.floor(Math.abs((Date.now() / 1000) | 0) % lines.length)] ?? lines[0];
+    const familiar = this.npcs.isFamiliar('player', npcId);
+    this.npcs.markFamiliarPublic('player', npcId);
+    const greet = familiar ? ['Boa te ver de novo!', 'Epa, já nos cruzamos por aqui.', 'Como estás, mano?'] : [];
+    const pool = [...greet, ...lines];
+    const pick = pool[Math.floor(Math.abs((Date.now() / 1000) | 0) % pool.length)] ?? lines[0];
     const pos = this.player.movement.position;
     npc.beginTalking('player', 2.5, pos.x, pos.z);
     this.showTransientPrompt(`${def.name}: ${pick}`, 2600);

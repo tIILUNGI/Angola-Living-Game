@@ -73,6 +73,7 @@ export class NPCManager {
   private readonly queues: NPCQueueSystem;
   private groupCooldown = 6;
   private groupSeq = 0;
+  private readonly familiarity = new Map<string, number>();
 
   public constructor(options: NPCManagerOptions) {
     const density = options.density ?? options.config?.density ?? DEFAULT_NPC_CONFIGURATION.density;
@@ -95,13 +96,30 @@ export class NPCManager {
     }
   }
 
-  public spawn(def: NPCDefinition, playerSpawn: { x: number; z: number } | null = null): NPCController | null {
-    if (this.disposed) return null;
-    if (this.registry.has(def.id)) return this.registry.get(def.id) ?? null;
-    if (this.registry.size() >= this.config.maxActive) return null;
-    if (!isSafeSpawn(def, this.grid, this.world, playerSpawn)) return null;
+  private withDefaultRoutine(def: NPCDefinition): NPCDefinition {
+    if (def.routine) return def;
+    const home = { x: def.spawn.x, z: def.spawn.z };
+    const role = def.role ?? 'resident';
+    const work = role === 'vendor' ? { x: -10, z: 107.5, label: 'comercio' }
+      : role === 'worker' ? { x: -40, z: 20, label: 'trabalho' }
+      : role === 'student' ? { x: -10, z: 18, label: 'largo' }
+      : undefined;
+    const leisure = [
+      { x: -10, z: 18, label: 'largo' },
+      { x: -10, z: 132, label: 'banga-somu' },
+      { x: 140, z: -60, label: 'lote11' },
+    ];
+    return { ...def, routine: { home, work, leisure } };
+  }
 
-    const npc = new NPCController(def, this.shared, this.world);
+  public spawn(def: NPCDefinition, playerSpawn: { x: number; z: number } | null = null): NPCController | null {
+    const resolved = this.withDefaultRoutine(def);
+    if (this.disposed) return null;
+    if (this.registry.has(resolved.id)) return this.registry.get(resolved.id) ?? null;
+    if (this.registry.size() >= this.config.maxActive) return null;
+    if (!isSafeSpawn(resolved, this.grid, this.world, playerSpawn)) return null;
+
+    const npc = new NPCController(resolved, this.shared, this.world);
     // ensure on ground and not inside static solids
     npc.movement.snapGround();
     const pos = { x: npc.movement.x, y: npc.movement.y, z: npc.movement.z };
@@ -146,6 +164,7 @@ export class NPCManager {
       playerPosition,
       neighbors,
       getNpcById: (id: string) => byId.get(id),
+      timeOfDay: options?.timeOfDay ?? 'morning',
     } as const;
     for (const npc of list) {
       npc.update(dt, ctx);
@@ -218,6 +237,11 @@ export class NPCManager {
         const dur = 3.5 + this.rand() * 4.5;
         const cx = c ? (pa.x + pb.x + c.getPosition().x) / 3 : (pa.x + pb.x) / 2;
         const cz = c ? (pa.z + pb.z + c.getPosition().z) / 3 : (pa.z + pb.z) / 2;
+        const familiarAB = this.markFamiliar(a.id, b.id);
+        const familiarAC = c ? this.markFamiliar(a.id, c.id) : false;
+        const familiarBC = c ? this.markFamiliar(b.id, c.id) : false;
+        // Familiarity makes conversations slightly more likely/longer already by being selected; keep simple.
+        void familiarAB; void familiarAC; void familiarBC;
         a.beginTalking(b.id, dur, cx, cz);
         b.beginTalking(a.id, dur, cx, cz);
         if (c) c.beginTalking(a.id, dur, cx, cz);
@@ -306,6 +330,22 @@ export class NPCManager {
         return;
       }
     }
+  }
+
+  private markFamiliar(a: string, b: string): boolean {
+    const key = a < b ? a + '|' + b : b + '|' + a;
+    const prev = this.familiarity.get(key) ?? 0;
+    this.familiarity.set(key, prev + 1);
+    return prev > 0;
+  }
+
+  public isFamiliar(a: string, b: string): boolean {
+    const key = a < b ? a + '|' + b : b + '|' + a;
+    return (this.familiarity.get(key) ?? 0) > 0;
+  }
+
+  public markFamiliarPublic(a: string, b: string): void {
+    this.markFamiliar(a, b);
   }
 
   private updateCommerce(dt: number, list: readonly NPCController[], timeOfDay: 'morning' | 'afternoon' | 'dusk' | 'night'): void {

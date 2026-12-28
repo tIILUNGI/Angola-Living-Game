@@ -14,6 +14,16 @@ export interface NPCPersonality {
   readonly preferredZones?: readonly string[];
 }
 
+export type DayPeriod = 'morning' | 'afternoon' | 'dusk' | 'night';
+
+export interface NPCRoutine {
+  readonly home: { readonly x: number; readonly z: number };
+  readonly work?: { readonly x: number; readonly z: number; readonly label?: string };
+  readonly leisure?: readonly { readonly x: number; readonly z: number; readonly label?: string }[];
+  readonly preferredPeriods?: readonly DayPeriod[];
+  readonly wanderByPeriod?: Partial<Record<DayPeriod, number>>;
+}
+
 export interface NPCVec3 {
   readonly x: number;
   readonly y: number;
@@ -52,4 +62,5 @@ export interface NPCDefinition {
   readonly role?: NPCRole;
   readonly ageGroup?: NPCAgeGroup;
   readonly personality?: NPCPersonality;
+  readonly routine?: NPCRoutine;
 }

@@ -5,7 +5,7 @@ import type { NPCConfiguration } from './NPCConfiguration';
 import { NPCMovement } from './NPCMovement';
 import { NPCStateMachine, pickNextNpcState } from './NPCStateMachine';
 import { NPCRig, type NPCSharedResources } from './NPCRig';
-import type { NPCBehaviorState, NPCDefinition } from './NPCTypes';
+import type { NPCBehaviorState, NPCDefinition, DayPeriod } from './NPCTypes';
 import type { SeatRegistry, SeatPoint } from '../systems/SeatSystem';
 
 export interface NPCControllerContext {
@@ -18,6 +18,7 @@ export interface NPCControllerContext {
   readonly playerPosition: { readonly x: number; readonly z: number };
   readonly neighbors?: readonly { readonly x: number; readonly z: number; readonly id: string }[];
   readonly getNpcById?: (id: string) => NPCController | undefined;
+  readonly timeOfDay?: DayPeriod;
 }
 
 function dist2(ax: number, az: number, bx: number, bz: number): number {
@@ -528,8 +529,51 @@ export class NPCController {
     this.stateDuration = this.range(ctx.config.minIdleSeconds, ctx.config.maxIdleSeconds, ctx.rand);
   }
 
+  private pickRoutineDestination(period: DayPeriod, rand: () => number): { x: number; z: number } | null {
+    const r = this.def.routine;
+    if (!r) return null;
+    const role = this.def.role ?? 'resident';
+    const choices: { x: number; z: number }[] = [];
+    if (period === 'morning') {
+      if (r.work) choices.push(r.work);
+      if (role === 'student' || role === 'worker' || role === 'vendor') { if (r.work) choices.push(r.work); }
+      choices.push(r.home);
+    } else if (period === 'afternoon') {
+      if (r.work) choices.push(r.work);
+      if (r.leisure) choices.push(...r.leisure);
+      choices.push(r.home);
+    } else if (period === 'dusk') {
+      if (r.leisure) choices.push(...r.leisure);
+      choices.push(r.home);
+      if (r.work && (role === 'vendor' || role === 'worker')) choices.push(r.work);
+    } else {
+      choices.push(r.home);
+      if (r.leisure && rand() < 0.25) choices.push(...r.leisure);
+    }
+    if (choices.length === 0) return null;
+    return choices[Math.floor(rand() * choices.length)] ?? null;
+  }
+
   private planWander(ctx: NPCControllerContext): boolean {
     const radius = Math.max(4, this.def.spawn.wanderRadius ?? ctx.config.wanderRadius);
+
+    // Routine-driven destination (sometimes)
+    const routineTarget = this.pickRoutineDestination(ctx.timeOfDay ?? 'morning', ctx.rand);
+    if (routineTarget && ctx.rand() < 0.4) {
+      const tx = routineTarget.x + (ctx.rand() - 0.5) * 2.5;
+      const tz = routineTarget.z + (ctx.rand() - 0.5) * 2.5;
+      if (ctx.grid.isWalkableWorld(tx, tz) && Math.hypot(tx - this.movement.x, tz - this.movement.z) > 1.5) {
+        const ok = this.movement.setPathTo(ctx.grid, { x: tx, z: tz });
+        if (ok) return true;
+      } else {
+        const near = ctx.grid.findNearestWalkable(tx, tz, 4);
+        if (near) {
+          const ok = this.movement.setPathTo(ctx.grid, { x: near.x, z: near.z });
+          if (ok) return true;
+        }
+      }
+    }
+
     // Bias from current position for continuous roaming, but keep inside home zone.
     for (let i = 0; i < 12; i += 1) {
       const angle = ctx.rand() * Math.PI * 2;
