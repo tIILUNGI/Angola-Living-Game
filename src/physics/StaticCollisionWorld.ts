@@ -8,6 +8,9 @@ export interface BoxCollider {
   readonly maxX: number;
   readonly minZ: number;
   readonly maxZ: number;
+  /** Optional vertical range. When omitted, blocks at all heights (backward compatible). */
+  readonly minY?: number;
+  readonly maxY?: number;
 }
 
 export interface CircleCollider {
@@ -105,11 +108,19 @@ export class StaticCollisionWorld implements PhysicsWorld {
     return this.circles;
   }
 
-  /** Highest walkable surface under (x, z); groundY when over plain terrain. */
-  public groundHeightAt(x: number, z: number): number {
+  /**
+   * Highest walkable surface under (x, z).
+   * When currentY is provided, surfaces far above the player (e.g. rooftops when
+   * on ground) are ignored so elevated platforms don't "snap" from below.
+   * Without currentY, returns the absolute highest surface (legacy/query behavior).
+   */
+  public groundHeightAt(x: number, z: number, currentY?: number): number {
+    const stepUpMax = 0.35;
     let height = this.groundY;
     for (const region of this.groundRegions) {
-      if (region.height > height && pointInRect(x, z, region.rect)) {
+      if (region.height <= height) continue;
+      if (typeof currentY === 'number' && region.height > currentY + stepUpMax) continue;
+      if (pointInRect(x, z, region.rect)) {
         height = region.height;
       }
     }
@@ -138,10 +149,18 @@ export class StaticCollisionWorld implements PhysicsWorld {
     }
 
     // Multiple passes let the player slide around corners formed by two boxes.
+    const playerFeetY = position.y;
+    const playerHeadY = position.y + 1.8;
     for (let pass = 0; pass < 3; pass += 1) {
       let pushed = false;
 
       for (const box of this.boxes) {
+        const boxMinY = box.minY ?? -Infinity;
+        const boxMaxY = box.maxY ?? Infinity;
+        // Height-aware blocking: ignore boxes entirely above/below the player.
+        if (playerHeadY <= boxMinY || playerFeetY >= boxMaxY) {
+          continue;
+        }
         const closestX = clamp(position.x, box.minX, box.maxX);
         const closestZ = clamp(position.z, box.minZ, box.maxZ);
         let dx = position.x - closestX;
@@ -229,7 +248,7 @@ export class StaticCollisionWorld implements PhysicsWorld {
       hitZ = true;
     }
 
-    const ground = this.groundHeightAt(position.x, position.z);
+    const ground = this.groundHeightAt(position.x, position.z, position.y);
     const onGround = position.y <= ground + 1e-7;
     if (onGround) {
       position.y = ground;

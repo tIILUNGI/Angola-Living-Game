@@ -24,13 +24,15 @@ describe('Prenda lot catalog', () => {
     expect(sujos[1].name).toContain('Lote Sujo');
   });
 
-  it('does not make pending lots navigable and does not invent coords', () => {
+  it('keeps pending lots explicitly procedural-fill (no fake confirmed geography) while placing them in-world', () => {
     const pending = MAP_LOT_CATALOG.filter((l) => l.status === 'pending');
     expect(pending.length).toBeGreaterThan(0);
     for (const lot of pending) {
-      expect(lot.navigable).toBe(false);
-      expect(lot.x).toBeUndefined();
-      expect(lot.z).toBeUndefined();
+      // Playable placement exists, but geographic provenance remains honest.
+      expect(lot.navigable).toBe(true);
+      expect(typeof lot.x).toBe('number');
+      expect(typeof lot.z).toBe('number');
+      expect(lot.provenance).toBe('procedural-fill');
     }
   });
 

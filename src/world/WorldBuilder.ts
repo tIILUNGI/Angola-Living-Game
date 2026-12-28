@@ -203,7 +203,9 @@ export class WorldBuilder {
     root.add(batchBuildingsByMaterial(buildingResult));
     let propColliderCount = 0;
     for (const built of buildingResult.buildings) {
-      collision.addBoxFromRect(`edificio-${built.id}`, built.footprint);
+      const def = data.buildings.find((b) => b.id === built.id);
+      const maxY = def ? def.wallHeight + 0.15 : 20;
+      collision.addBox({ id: `edificio-${built.id}`, ...built.footprint, minY: 0, maxY });
     }
 
     // --- Public space, walls, street furniture, market and utilities ---
@@ -222,6 +224,7 @@ export class WorldBuilder {
         cableSpans: data.cableSpans,
         containers: data.containers,
         manholes: data.manholes,
+        staircases: data.staircases ?? [],
       },
       collision,
       {
@@ -234,12 +237,20 @@ export class WorldBuilder {
     root.add(propResult.group);
     propColliderCount = propResult.colliderCount;
 
+    // --- Rooftop decks (elevated walkable surfaces) ---
+    const rooftop = this.buildRooftopDecks(root, materials, collision, data);
+    propColliderCount += rooftop.colliderCount;
+
     // --- Vegetation ---
     const vegetationSystem = new VegetationSystem(materials);
     const vegetation = vegetationSystem.build(data.trees, data.shrubs, collision);
     root.add(vegetation.group);
 
-    const cameraBoxes: Aabb3D[] = [...buildingResult.cameraBoxes, ...propResult.cameraBoxes];
+    const cameraBoxes: Aabb3D[] = [
+      ...buildingResult.cameraBoxes,
+      ...propResult.cameraBoxes,
+      ...rooftop.cameraBoxes,
+    ];
 
     // --- Stats ---
     let meshCount = 0;
@@ -298,6 +309,56 @@ export class WorldBuilder {
         materials.dispose();
       },
     };
+  }
+
+  private buildRooftopDecks(
+    root: Group,
+    materials: MaterialLibrary,
+    collision: StaticCollisionWorld,
+    data: WorldData,
+  ): { colliderCount: number; cameraBoxes: Aabb3D[] } {
+    // Lote 11 - Prédio dos Cooperantes (procedural-fill). Real rooftop deck integrated in world.
+    const def = data.buildings.find((b) => b.id === 'lote-11-predio-cooperantes');
+    if (!def) return { colliderCount: 0, cameraBoxes: [] };
+    const y = def.wallHeight;
+    const cx = def.center.x;
+    const cz = def.center.z;
+    const swap = def.facing === 'east' || def.facing === 'west';
+    const w = (swap ? def.depth : def.width) - 0.8;
+    const d = (swap ? def.width : def.depth) - 0.8;
+    const deck = new StaticMeshBuilder();
+    deck.addBox(materials.get('concrete-light'), w, 0.22, d, cx, y + 0.11, cz, { uvTile: 2.5 });
+    const ph = 1.1;
+    const pt = 0.25;
+    deck.addBox(materials.get('concrete'), w, ph, pt, cx, y + ph / 2, cz - d / 2 + pt / 2, { uvTile: 1.5 });
+    deck.addBox(materials.get('concrete'), w, ph, pt, cx, y + ph / 2, cz + d / 2 - pt / 2, { uvTile: 1.5 });
+    deck.addBox(materials.get('concrete'), pt, ph, d, cx - w / 2 + pt / 2, y + ph / 2, cz, { uvTile: 1.5 });
+    deck.addBox(materials.get('concrete'), pt, ph, d, cx + w / 2 - pt / 2, y + ph / 2, cz, { uvTile: 1.5 });
+    deck.addBox(materials.get('metal-galvanized'), 1.2, 1.2, 1.2, cx + 4, y + 0.82, cz - 2, { uvTile: 1 });
+    deck.addBox(materials.get('concrete'), 1.6, 0.25, 1.6, cx + 4, y + 0.34, cz - 2, { uvTile: 1.2 });
+    deck.addBox(materials.get('wood'), 1.6, 0.45, 0.5, cx - 4, y + 0.45, cz + 3, { uvTile: 1.2 });
+    deck.addBox(materials.get('wood-dark'), 1.6, 0.5, 0.1, cx - 4, y + 0.9, cz + 3.3, { uvTile: 1.2 });
+    const mesh = deck.build({ name: 'rooftop-deck-lote-11', castShadow: true, receiveShadow: true });
+    root.add(mesh);
+
+    collision.addGroundRegion({ id: 'rooftop-lote-11', rect: { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 }, height: y + 0.22 });
+    const top = y + ph;
+    const base = y;
+    collision.addBox({ id: 'rooftop-lote11-rail-n', minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz - d / 2 + pt, minY: base, maxY: top });
+    collision.addBox({ id: 'rooftop-lote11-rail-s', minX: cx - w / 2, maxX: cx + w / 2, minZ: cz + d / 2 - pt, maxZ: cz + d / 2, minY: base, maxY: top });
+    collision.addBox({ id: 'rooftop-lote11-rail-w', minX: cx - w / 2, maxX: cx - w / 2 + pt, minZ: cz - d / 2, maxZ: cz + d / 2, minY: base, maxY: top });
+    collision.addBox({ id: 'rooftop-lote11-rail-e', minX: cx + w / 2 - pt, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, minY: base, maxY: top });
+    collision.addBox({ id: 'rooftop-lote11-tank', minX: cx + 3.2, maxX: cx + 4.8, minZ: cz - 2.8, maxZ: cz - 1.2, minY: base, maxY: y + 1.6 });
+    // Camera occluders for the terrace solids (parapets + tank). The open deck and
+    // the air above it stay free so the third-person camera never collapses there.
+    const cameraBoxes: Aabb3D[] = [
+      { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz - d / 2 + pt, minY: base, maxY: top },
+      { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz + d / 2 - pt, maxZ: cz + d / 2, minY: base, maxY: top },
+      { minX: cx - w / 2, maxX: cx - w / 2 + pt, minZ: cz - d / 2, maxZ: cz + d / 2, minY: base, maxY: top },
+      { minX: cx + w / 2 - pt, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, minY: base, maxY: top },
+      { minX: cx + 3.2, maxX: cx + 4.8, minZ: cz - 2.8, maxZ: cz - 1.2, minY: base, maxY: y + 1.6 },
+    ];
+    return { colliderCount: 5, cameraBoxes };
   }
 }
 

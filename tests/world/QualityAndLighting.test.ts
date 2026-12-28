@@ -53,14 +53,15 @@ describe('graphics quality presets', () => {
     }
   });
 
-  it('scales cost monotonically from low to high without assuming a heavy GPU', () => {
+  it('scales cost from low to high with an Iris Xe-safe medium default', () => {
     const low = QUALITY_PRESETS.low;
     const medium = QUALITY_PRESETS.medium;
     const high = QUALITY_PRESETS.high;
-    expect(low.pixelRatio).toBeLessThan(medium.pixelRatio);
-    expect(medium.pixelRatio).toBeLessThan(high.pixelRatio);
+    // Medium stays pixel-ratio conservative for integrated GPUs; high is the opt-in tier.
+    expect(low.pixelRatio).toBe(1);
+    expect(medium.pixelRatio).toBe(1);
+    expect(high.pixelRatio).toBeGreaterThan(medium.pixelRatio);
     expect(high.pixelRatio).toBeLessThanOrEqual(2);
-    expect(medium.pixelRatio).toBeLessThanOrEqual(1.25);
     expect(low.shadows).toBe(false);
     expect(medium.shadows).toBe(true);
     expect(high.shadows).toBe(true);
@@ -70,6 +71,7 @@ describe('graphics quality presets', () => {
     expect(low.anisotropy).toBeLessThanOrEqual(medium.anisotropy);
     expect(medium.anisotropy).toBeLessThanOrEqual(high.anisotropy);
     expect(low.anisotropy).toBe(1);
+    expect(medium.anisotropy).toBe(1);
     expect(low.foliageDetail).toBeLessThanOrEqual(medium.foliageDetail);
     expect(medium.foliageDetail).toBeLessThanOrEqual(high.foliageDetail);
     expect(high.foliageDetail).toBe(1);

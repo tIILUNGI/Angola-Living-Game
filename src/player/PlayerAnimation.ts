@@ -1,7 +1,25 @@
 import type { Group } from 'three';
 import { PLAYER_HIP_HEIGHT, type Player } from './Player';
 
-export type PlayerAnimationState = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'landing';
+export type PlayerAnimationState = 'idle' | 'walk' | 'run' | 'jump' | 'fall' | 'landing' | 'seated';
+
+/**
+ * Seated rig constants (metres / radians).
+ *
+ * The bench seat top is ~0.49 m above the pavement and the rig hip pivot sits
+ * `PLAYER_HIP_HEIGHT` (0.92 m) above the feet. Lowering the whole character by
+ * `SEATED_HIP_DROP` places the pelvis on the seat while the thighs stay
+ * horizontal and the shins drop vertically to the ground. The legs are NOT
+ * lowered separately from the torso: that detached the hips and made the legs
+ * float above the bench.
+ */
+export const SEATED_HIP_DROP = 0.34;
+export const SEATED_THIGH_PITCH = -1.5;
+export const SEATED_KNEE_BEND = 1.42;
+export const SEATED_LEG_SPLAY = 0.05;
+export const SEATED_ARM_PITCH = -0.16;
+export const SEATED_ELBOW_BEND = -1.0;
+export const SEATED_ARM_INWARD = 0.16;
 
 export interface AnimationThresholds {
   readonly idleSpeedThreshold: number;
@@ -58,6 +76,7 @@ export class PlayerAnimation {
   private clock = 0;
   private landingTimer = 0;
   private wasGrounded = true;
+  private forcedState: PlayerAnimationState | null = null;
 
   public constructor(player: Player, thresholds: AnimationThresholds) {
     this.player = player;
@@ -69,9 +88,44 @@ export class PlayerAnimation {
     return this.state;
   }
 
+  public setForcedState(state: PlayerAnimationState | null): void {
+    const previous = this.forcedState;
+    this.forcedState = state;
+    if (state !== null) {
+      this.state = state;
+      // A forced pose must not inherit a stale airborne/landing history (e.g.
+      // pressing E to sit right after a jump or while falling).
+      this.landingTimer = 0;
+      this.wasGrounded = true;
+      this.phase = 0;
+      return;
+    }
+    if (previous !== null) {
+      // Let normal locomotion resume cleanly from the next update onwards.
+      this.landingTimer = 0;
+      this.wasGrounded = true;
+      this.phase = 0;
+      this.state = 'idle';
+    }
+  }
+
+  public get forced(): PlayerAnimationState | null {
+    return this.forcedState;
+  }
+
   public update(deltaSeconds: number, update: AnimationUpdate): void {
     const dt = Math.max(0, deltaSeconds);
     this.clock += dt;
+
+    if (this.forcedState) {
+      this.state = this.forcedState;
+      if (this.state !== 'seated') {
+        this.phase += dt * 1.5;
+      }
+      this.wasGrounded = update.grounded;
+      this.applyPose(dt);
+      return;
+    }
 
     const base = resolveAnimationState(
       update.grounded,
@@ -108,7 +162,36 @@ export class PlayerAnimation {
     const walkSwing2 = Math.sin(this.phase + Math.PI);
     const bounce = Math.abs(Math.cos(this.phase));
 
+    // Every standing/locomotion pose resets the seated body drop; only the
+    // seated pose lowers the whole character (torso + legs together).
+    p.setPoseOffsetY(0);
+
     switch (this.state) {
+      case 'seated': {
+        const breathe = Math.sin(this.clock * 1.6);
+        p.setPoseOffsetY(-SEATED_HIP_DROP);
+        // Keep the rig's hip pivot intact for both torso and legs; the body
+        // drop above moves hips, thighs and torso together onto the seat.
+        p.upperBody.position.y = PLAYER_HIP_HEIGHT + breathe * 0.004;
+        p.upperBody.rotation.x = -0.07;
+        p.upperBody.rotation.z = 0;
+        p.upperBody.rotation.y = 0;
+        // Thighs forward and horizontal, knees bent ~90°, feet flat on ground.
+        // rotation.z is mirrored (slight outward splay), never a shared sideways tilt.
+        setLimb(p.legL, SEATED_THIGH_PITCH, -SEATED_LEG_SPLAY);
+        setLimb(p.legR, SEATED_THIGH_PITCH, SEATED_LEG_SPLAY);
+        setLimb(p.shinL, SEATED_KNEE_BEND, SEATED_LEG_SPLAY * 0.6);
+        setLimb(p.shinR, SEATED_KNEE_BEND, -SEATED_LEG_SPLAY * 0.6);
+        setLimb(p.footL, -0.02, 0);
+        setLimb(p.footR, -0.02, 0);
+        // Arms hang slightly forward with bent elbows and rest on the thighs:
+        // upper arms rotate inward (mirrored rotation.z), hands land near the lap.
+        setLimb(p.armL, SEATED_ARM_PITCH, SEATED_ARM_INWARD);
+        setLimb(p.armR, SEATED_ARM_PITCH, -SEATED_ARM_INWARD);
+        setLimb(p.forearmL, SEATED_ELBOW_BEND, 0.02);
+        setLimb(p.forearmR, SEATED_ELBOW_BEND, -0.02);
+        break;
+      }
       case 'idle': {
         const breathe = Math.sin(this.clock * 2.0);
         p.upperBody.position.y = PLAYER_HIP_HEIGHT + breathe * 0.01;

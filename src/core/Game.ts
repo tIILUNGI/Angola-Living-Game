@@ -1,9 +1,18 @@
 import { ControlsHint } from '../interface/ControlsHint';
 import { FpsMonitor } from '../interface/FpsMonitor';
+import { PerfOverlay } from '../interface/PerfOverlay';
 import { MapController } from '../interface/map/MapController';
 import type { MapWorldData } from '../interface/map/MapRenderer';
 import { InteractionPrompt } from '../interface/interactions/InteractionPrompt';
+import { NavigationHud, navigationBearing, pickNavigationTarget } from '../interface/navigation/NavigationHud';
 import { WardrobeUI } from '../interface/wardrobe/WardrobeUI';
+import { BuildingIndicators } from '../interface/world/BuildingIndicators';
+import {
+  BUILDING_ACCESS_CATALOG,
+  BUILDING_ACCESS_COLOR,
+  BUILDING_ACCESS_LABEL,
+  getBuildingAccessClass,
+} from '../buildings/access/BuildingAccessCatalog';
 import { Player } from '../player/Player';
 import { PlayerController, type PlayerDebugState } from '../player/PlayerController';
 import { PlayerInput } from '../player/PlayerInput';
@@ -23,6 +32,10 @@ import type { InteriorInstance } from '../buildings/interiors/InteriorRuntime';
 import { findNearestInteriorInteraction } from '../buildings/interiors/InteriorTypes';
 import { createPlayerHomeInteraction, PLAYER_HOME_INTERIOR } from '../world/properties/PlayerHome';
 import { createPrivateHouseBlockedInteraction, createSupermarketInteraction, SUPERMARKET_INTERIOR } from '../world/properties/PublicBuildings';
+import { CANTINA_INTERIOR, createCantinaInteraction } from '../world/properties/CantinaMamadou';
+import { CantinaShopUI } from '../interface/CantinaShopUI';
+import { LOTE11_ROOFTOP } from '../world/properties/Lote11Rooftop';
+import { buildSeatPoints, SeatController, type SeatPoint } from '../systems/SeatSystem';
 import {
   getQualitySettings,
   qualityFromDigit,
@@ -37,12 +50,15 @@ export interface GameDebugState {
   readonly version: string;
   readonly quality: GraphicsQuality;
   readonly player: PlayerDebugState;
+  readonly seated: boolean;
   readonly camera: {
     readonly yaw: number;
     readonly pitch: number;
     readonly mode: string;
     readonly position: { x: number; y: number; z: number };
     readonly occluded: boolean;
+    /** True while the seated panoramic camera is active. */
+    readonly panoramic: boolean;
   };
   readonly fps: number | null;
   readonly world: WorldBuildStats;
@@ -67,6 +83,7 @@ export class Game {
   private readonly world: BuiltWorld;
   private readonly loop: GameLoop;
   private readonly fpsMonitor: FpsMonitor | null;
+  private readonly perfOverlay: PerfOverlay;
   private readonly controlsHint: ControlsHint | null;
   private readonly player: PlayerController;
   private readonly cameraController: CameraController;
@@ -76,12 +93,20 @@ export class Game {
   private readonly mapWorld: MapWorldData;
   private readonly interaction: InteractionController;
   private readonly interactionPrompt: InteractionPrompt;
+  private readonly navHud: NavigationHud;
+  private readonly buildingIndicators: BuildingIndicators;
+  private indicatorContextKey = '';
   private readonly interiorController: InteriorController;
   private readonly wardrobe: WardrobeUI;
   private appearance: PlayerAppearance = DEFAULT_APPEARANCE;
   private readonly playerHomeInteraction = createPlayerHomeInteraction();
   private readonly supermarketInteraction = createSupermarketInteraction();
   private readonly privateHouseInteraction = createPrivateHouseBlockedInteraction();
+  private readonly cantinaInteraction = createCantinaInteraction();
+  private readonly cantinaShop = new CantinaShopUI();
+  private readonly seatController = new SeatController();
+  private readonly transitionFade: HTMLDivElement = document.createElement('div');
+  private activeRooftopId: string | null = null;
   /** Active interior session: instance + world exit target (typed, no hidden fields). */
   private interiorSession: {
     readonly interiorId: string;
@@ -95,6 +120,7 @@ export class Game {
     readonly target: { x: number; y: number; z: number };
   } | null = null;
   private disposed = false;
+  private transitioning = false;
 
   public constructor(
     canvas: HTMLCanvasElement,
@@ -151,6 +177,7 @@ export class Game {
     this.cameraController.yaw = wrapAngle(spawn.facingYaw - Math.PI);
 
     this.fpsMonitor = config.showFpsMonitor ? new FpsMonitor(overlayRoot) : null;
+    this.perfOverlay = new PerfOverlay(overlayRoot);
     this.controlsHint = config.showControlsHint ? new ControlsHint(overlayRoot) : null;
     this.controlsHint?.setQuality(qualityLabelOf(config.quality));
 
@@ -169,7 +196,17 @@ export class Game {
           ? { points: r.points.map((p) => ({ x: p.x, z: p.z })), width: r.width, sidewalkWidth: r.sidewalkWidth, kind: r.kind }
           : { axis: r.axis, center: r.center, width: r.width, sidewalkWidth: r.sidewalkWidth, kind: r.kind },
       ),
-      buildings: WORLD_DATA.buildings.map((b) => ({ x: b.center.x, z: b.center.z, width: b.width, depth: b.depth, facing: b.facing, kind: b.kind, provenance: b.provenance })),
+      buildings: WORLD_DATA.buildings.map((b) => ({
+        id: b.id,
+        x: b.center.x,
+        z: b.center.z,
+        width: b.width,
+        depth: b.depth,
+        facing: b.facing,
+        kind: b.kind,
+        provenance: b.provenance,
+        accessClass: getBuildingAccessClass(BUILDING_ACCESS_CATALOG, b.id),
+      })),
       plaza: WORLD_DATA.plaza.bounds,
       pois: MAP_POIS.map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, navigable: p.navigable, kind: p.kind, provenance: p.provenance })),
       lots: MAP_LOT_CATALOG.map((l) => ({ id: l.id, name: l.name, kind: l.kind, status: l.status, x: l.x, z: l.z, navigable: l.navigable, notes: l.notes })),
@@ -198,16 +235,27 @@ export class Game {
         { label: 'Aproximado', color: '#f2c14e' },
         { label: 'Procedural-fill', color: '#d99a5b' },
         { label: 'Pendente', color: '#8f887d' },
+        { label: 'Lote Sujo (terreno vazio)', color: '#c47a5a' },
+        { label: 'Banga Somu (zona)', color: '#b47846' },
+        { label: `◆ ${BUILDING_ACCESS_LABEL['interior-access']}`, color: BUILDING_ACCESS_COLOR['interior-access'] },
+        { label: `▲ ${BUILDING_ACCESS_LABEL['rooftop-access']} (Lote 11)`, color: BUILDING_ACCESS_COLOR['rooftop-access'] },
+        { label: `★ ${BUILDING_ACCESS_LABEL.landmark}`, color: BUILDING_ACCESS_COLOR.landmark },
       ],
+      accessEntries: BUILDING_ACCESS_CATALOG.entries,
     };
 
     this.map = new MapController(overlayRoot, this.mapWorld, {
-      onDestinationSelected: (point) => {
-        // The map is a modal: ignore destinations while inside an interior.
-        if (this.interiorController.isInside()) {
+      onDestinationSelected: (point, label) => {
+        // The map is a modal: ignore destinations while inside an interior,
+        // seated, or on an elevated surface (no 2D vertical routing).
+        if (this.interiorController.isInside() || this.seatController.isSeated() || this.activeRooftopId) {
           return;
         }
-        this.navigation.setDestination(point, { x: this.player.movement.position.x, z: this.player.movement.position.z });
+        this.navigation.setDestination(
+          point,
+          { x: this.player.movement.position.x, z: this.player.movement.position.z },
+          label,
+        );
       },
       onCancelNavigation: () => {
         this.navigation.cancel();
@@ -223,18 +271,35 @@ export class Game {
     });
 
     this.interactionPrompt = new InteractionPrompt(overlayRoot);
+    this.navHud = new NavigationHud(overlayRoot, () => {
+      this.navigation.cancel();
+    });
     this.wardrobe = new WardrobeUI(overlayRoot);
+    this.buildingIndicators = new BuildingIndicators(
+      BUILDING_ACCESS_CATALOG.entries,
+      overlayRoot,
+      this.sceneManager.scene,
+    );
     this.interaction = new InteractionController();
-    this.interaction.setPoints([this.playerHomeInteraction, this.supermarketInteraction, this.privateHouseInteraction]);
+    this.interaction.setPoints([this.playerHomeInteraction, this.supermarketInteraction, this.cantinaInteraction, this.privateHouseInteraction]);
+    this.seatController.setPoints(buildSeatPoints(WORLD_DATA.benches, (x, z) =>
+      this.world.collision.groundHeightAt(x, z),
+    ));
     this.interiorController = new InteriorController();
     this.interiorController.register(PLAYER_HOME_INTERIOR);
     this.interiorController.register(SUPERMARKET_INTERIOR);
+    this.interiorController.register(CANTINA_INTERIOR);
 
     this.quality = getQualitySettings(config.quality);
     this.applyQualitySettings(this.quality);
 
     this.keyHandler = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) {
+        return;
+      }
+      if (event.code === 'F4') {
+        event.preventDefault();
+        this.perfOverlay.toggle();
         return;
       }
       const level = qualityFromDigit(event.code);
@@ -246,7 +311,7 @@ export class Game {
 
     this.loop = new GameLoop((deltaSeconds) => {
       this.update(deltaSeconds);
-      this.render();
+      this.render(deltaSeconds);
     }, config.maxDeltaSeconds);
   }
 
@@ -324,9 +389,13 @@ export class Game {
     window.removeEventListener('keydown', this.keyHandler);
     this.loop.stop();
     this.fpsMonitor?.dispose();
+    this.perfOverlay.dispose();
     this.controlsHint?.dispose();
+    this.cantinaShop.dispose();
+    this.buildingIndicators.dispose();
     this.map.dispose();
     this.interactionPrompt.dispose();
+    this.navHud.dispose();
     this.wardrobe.dispose();
     this.interiorController.dispose(this.sceneManager.scene);
     this.player.dispose();
@@ -350,6 +419,7 @@ export class Game {
     return {
       version: this.config.version,
       quality: this.quality,
+      seated: this.seatController.isSeated(),
       player: this.player.getDebugState(),
       camera: {
         yaw: this.cameraController.yaw,
@@ -357,6 +427,7 @@ export class Game {
         mode: this.cameraController.getMode(),
         position: { x: camPos.x, y: camPos.y, z: camPos.z },
         occluded: this.cameraController.isOccluded,
+        panoramic: this.cameraController.isSeatedView(),
       },
       fps: this.fpsMonitor?.currentFps ?? null,
       world: this.world.stats,
@@ -381,18 +452,46 @@ export class Game {
   }
 
   private update(deltaSeconds: number): void {
-    const modalOpen = this.map.isOpen || this.wardrobe.isOpen();
+    this.updatePerfOverlay(deltaSeconds);
+    const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen();
     // Modal UI (map, wardrobe) captures the keyboard: E/V are ignored while open.
     if (!modalOpen) {
-      if (this.player.input.consumeViewToggle()) {
-        this.toggleCameraMode();
-      }
-      if (this.player.input.consumeInteract()) {
-        this.handleInteract();
+      if (this.seatController.isSeated()) {
+        // Seated is its own gameplay state: movement/running/jumping and view
+        // toggles are discarded; the only gameplay action is standing up (E).
+        this.player.input.consumeViewToggle();
+        this.player.input.consumeJump();
+        if (this.player.input.consumeInteract() && !this.transitioning) {
+          this.handleInteract();
+        }
+      } else {
+        if (this.player.input.consumeViewToggle()) {
+          this.toggleCameraMode();
+        }
+        if (this.player.input.consumeInteract() && !this.transitioning) {
+          this.handleInteract();
+        }
       }
     }
+    const seated = this.seatController.isSeated();
 
-    this.player.update(deltaSeconds, this.cameraController.yaw);
+    if (!seated) {
+      this.player.update(deltaSeconds, this.cameraController.yaw);
+    } else {
+      // Seated: the player physics/controller is not advanced at all (no
+      // WASD/arrows/run/jump, no involuntary sliding off the bench). Only the
+      // seated pose and transform are kept in sync with the seat anchor.
+      this.player.animation.setForcedState('seated');
+      const sp = this.player.movement.position;
+      this.player.view.setTransform(
+        sp.x,
+        sp.y,
+        sp.z,
+        this.player.movement.facingYaw,
+        this.player.movement.groundHeight,
+      );
+      this.player.animation.update(deltaSeconds, { grounded: true, verticalVelocity: 0, horizontalSpeed: 0 });
+    }
     const pos = this.player.movement.position;
     const inside = this.interiorController.isInside();
 
@@ -400,7 +499,11 @@ export class Game {
     if (inside) {
       this.updateInteriorInteraction();
     } else {
-      this.navigation.update({ x: pos.x, z: pos.z });
+      if (seated || this.activeRooftopId) {
+        this.navigation.cancel();
+      } else {
+        this.navigation.update({ x: pos.x, z: pos.z });
+      }
       this.updateWorldInteractionPrompt();
     }
 
@@ -412,6 +515,7 @@ export class Game {
     const mapPosition = activeInterior && session
       ? { x: session.exitTarget.x, z: session.exitTarget.z }
       : { x: pos.x, z: pos.z };
+    const elevated = !inside && this.activeRooftopId !== null;
     this.map.update({
       playerX: mapPosition.x,
       playerZ: mapPosition.z,
@@ -420,6 +524,26 @@ export class Game {
       route: inside ? [] : nav.route,
       status: inside ? 'idle' : nav.status,
       interiorName: activeInterior ? activeInterior.definition.name : null,
+      elevated,
+      remainingDistance: nav.remainingDistance,
+      destinationLabel: nav.destinationLabel,
+      adjusted: nav.adjusted,
+    });
+
+    // Discreet navigation HUD (hidden while the map modal is open or in interior).
+    const navTarget = inside ? null : pickNavigationTarget(nav.route, nav.destination);
+    const bearing = navTarget && nav.status === 'active'
+      ? navigationBearing(pos.x, pos.z, navTarget, this.cameraController.yaw)
+      : null;
+    const showHud = !this.map.isOpen && !inside && nav.status !== 'idle' && nav.destination !== null;
+    this.navHud.update({
+      visible: showHud,
+      status: nav.status,
+      destinationLabel: nav.destinationLabel,
+      remainingDistance: nav.remainingDistance,
+      bearing,
+      elevated,
+      insideInterior: inside,
     });
 
     const camera = this.sceneManager.camera;
@@ -440,31 +564,136 @@ export class Game {
         firstPersonEyeHeight: 1.55,
       });
     }
+    // World accessibility indicators: throttled inside (10 Hz), forced only
+    // when the context changes (interior/map/camera mode/seated).
+    const indicatorContext = `${inside ? 'in' : 'out'}|${this.map.isOpen ? 'map' : ''}|${this.cameraController.getMode()}|${this.seatController.isSeated() ? 'sit' : ''}`;
+    if (indicatorContext !== this.indicatorContextKey) {
+      this.indicatorContextKey = indicatorContext;
+      this.buildingIndicators.forceUpdate(camera, { inInterior: inside || this.map.isOpen });
+    } else {
+      this.buildingIndicators.update(deltaSeconds, camera, { inInterior: inside || this.map.isOpen });
+    }
     this.sceneManager.lighting.update(camera.position);
     this.fpsMonitor?.update(deltaSeconds);
   }
 
   /** Re-enables input/camera only when no modal UI is currently capturing them. */
   private refreshInputState(): void {
-    const modalOpen = this.map.isOpen || this.wardrobe.isOpen();
+    const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen();
     this.player.input.setEnabled(!modalOpen);
     this.cameraController.setEnabled(!modalOpen);
   }
 
   private toggleCameraMode(): void {
+    // While seated the panoramic camera is an independent state: V is ignored
+    // until the player stands up.
+    if (this.seatController.isSeated()) {
+      return;
+    }
     const mode = this.cameraController.toggleMode();
     this.player.view.object3D.visible = mode !== 'first';
     this.cameraController.snapTarget();
   }
 
+  /** Seats the player on a bench: anchored transform, seated pose, panoramic camera. */
+  private sitOnSeat(seat: SeatPoint): void {
+    this.navigation.cancel();
+    this.clearPromptTimer();
+    this.player.input.consumeJump();
+    const seatY = typeof seat.y === 'number'
+      ? seat.y
+      : this.world.collision.groundHeightAt(seat.x, seat.z);
+    this.player.movement.teleport({
+      x: seat.x,
+      y: seatY,
+      z: seat.z,
+      facingYaw: seat.yaw,
+    });
+    this.player.animation.setForcedState('seated');
+    const sp = this.player.movement.position;
+    this.player.view.setTransform(
+      sp.x,
+      sp.y,
+      sp.z,
+      this.player.movement.facingYaw,
+      this.player.movement.groundHeight,
+    );
+    this.player.animation.update(0, { grounded: true, verticalVelocity: 0, horizontalSpeed: 0 });
+    // The seated character must be visible even if the player was in first person.
+    this.player.view.object3D.visible = true;
+    this.cameraController.enterSeatedView({
+      x: seat.x,
+      y: seatY,
+      z: seat.z,
+      facingYaw: seat.yaw,
+    });
+    this.interactionPrompt.show('E — Levantar', true);
+  }
+
+  /**
+   * Stands the player up: restores the normal transform/pose/animation state
+   * and hand controls immediately, and smoothly blends the camera back.
+   */
+  private standFromSeat(seat: SeatPoint): void {
+    this.clearPromptTimer();
+    const standY = typeof seat.standY === 'number'
+      ? seat.standY
+      : this.world.collision.groundHeightAt(seat.standX, seat.standZ);
+    this.player.movement.teleport({
+      x: seat.standX,
+      y: standY,
+      z: seat.standZ,
+      facingYaw: seat.standYaw,
+    });
+    // Clear the forced pose and stale landing history, then immediately apply
+    // the normal resting pose so no residual seated rotation/offset remains.
+    this.player.animation.setForcedState(null);
+    const sp = this.player.movement.position;
+    this.player.view.setTransform(
+      sp.x,
+      sp.y,
+      sp.z,
+      this.player.movement.facingYaw,
+      this.player.movement.groundHeight,
+    );
+    this.player.animation.update(0, { grounded: true, verticalVelocity: 0, horizontalSpeed: 0 });
+    this.cameraController.leaveSeatedView();
+    this.player.view.object3D.visible = this.cameraController.getMode() !== 'first';
+    this.interactionPrompt.hide();
+  }
+
   private updateWorldInteractionPrompt(): void {
     const pos = this.player.movement.position;
-    const state = this.interaction.update(pos.x, pos.z);
-    if (!state.prompt) {
-      this.interactionPrompt.hide();
+    if (this.seatController.isSeated()) {
+      this.interactionPrompt.show('E — Levantar', true);
       return;
     }
-    this.interactionPrompt.show(state.prompt.text, state.prompt.allowed, state.prompt.reason);
+    // Rooftop prompts (world-integrated)
+    if (this.activeRooftopId === LOTE11_ROOFTOP.id) {
+      const d = Math.hypot(pos.x - LOTE11_ROOFTOP.roof.x, pos.z - LOTE11_ROOFTOP.roof.z);
+      if (d <= LOTE11_ROOFTOP.radius) {
+        this.interactionPrompt.show('E — Descer', true);
+        return;
+      }
+    } else {
+      const dUp = Math.hypot(pos.x - LOTE11_ROOFTOP.stairX, pos.z - LOTE11_ROOFTOP.stairZ);
+      if (dUp <= LOTE11_ROOFTOP.radius) {
+        this.interactionPrompt.show('E — Subir ao terraço (Lote 11)', true);
+        return;
+      }
+    }
+
+    const state = this.interaction.update(pos.x, pos.z);
+    if (state.prompt) {
+      this.interactionPrompt.show(state.prompt.text, state.prompt.allowed, state.prompt.reason);
+      return;
+    }
+    const seat = this.seatController.getPrompt(pos.x, pos.z);
+    if (seat) {
+      this.interactionPrompt.show(seat.text, seat.canSit, seat.reason);
+      return;
+    }
+    this.interactionPrompt.hide();
   }
 
   private updateInteriorInteraction(): void {
@@ -473,25 +702,66 @@ export class Game {
       this.interactionPrompt.hide();
       return;
     }
-    // Transient feedback (rest/info) owns the prompt while it is visible.
-    if (this.promptTimer !== null) {
-      return;
-    }
     const pos = this.player.movement.position;
     const nearest = findNearestInteriorInteraction(active.definition, pos.x, pos.z);
     if (nearest) {
+      // An actionable interaction takes precedence over transient feedback.
+      if (this.promptTimer !== null) {
+        this.clearPromptTimer();
+      }
       this.interactionPrompt.show(nearest.prompt, true);
+    } else if (this.promptTimer !== null) {
+      // Transient feedback (rest/info) owns the prompt while it is visible.
+      return;
     } else {
       this.interactionPrompt.hide();
     }
   }
 
   private handleInteract(): void {
+    if (this.transitioning) return;
     if (this.interiorController.isInside()) {
       this.handleInteriorInteract();
       return;
     }
+    // Seated is a self-contained state: E always stands up and never triggers
+    // nearby rooftop/building/bench interactions that could interrupt it.
+    if (this.seatController.isSeated()) {
+      const stood = this.seatController.tryToggle(0, 0);
+      if (stood?.kind === 'stood') {
+        this.standFromSeat(stood.seat);
+      }
+      return;
+    }
     const pos = this.player.movement.position;
+
+    // Rooftop (world-integrated elevated surface)
+    if (this.activeRooftopId === LOTE11_ROOFTOP.id) {
+      const d = Math.hypot(pos.x - LOTE11_ROOFTOP.roof.x, pos.z - LOTE11_ROOFTOP.roof.z);
+      if (d <= LOTE11_ROOFTOP.radius) {
+        this.exitRooftop();
+        return;
+      }
+    } else {
+      const dUp = Math.hypot(pos.x - LOTE11_ROOFTOP.stairX, pos.z - LOTE11_ROOFTOP.stairZ);
+      if (dUp <= LOTE11_ROOFTOP.radius) {
+        this.enterRooftop();
+        return;
+      }
+    }
+
+    // Benches (world seating)
+    const seatAction = this.seatController.tryToggle(pos.x, pos.z);
+    if (seatAction) {
+      if (seatAction.kind === 'sat') {
+        this.sitOnSeat(seatAction.seat);
+      } else if (seatAction.kind === 'stood') {
+        this.standFromSeat(seatAction.seat);
+      } else {
+        this.showTransientPrompt(seatAction.reason ?? 'Banco ocupado.', 1800);
+      }
+      return;
+    }
     const result = this.interaction.tryInteract(pos.x, pos.z);
     if (!result) return;
     if (result.kind === 'denied') {
@@ -526,6 +796,9 @@ export class Game {
         );
         break;
       }
+      case 'shop':
+        this.cantinaShop.open();
+        break;
       case 'info':
         this.showTransientPrompt(nearest.message ?? nearest.prompt, nearest.durationMs ?? 2200);
         break;
@@ -547,35 +820,78 @@ export class Game {
   }
 
   private enterInterior(interiorId: string, exitTarget: { x: number; y: number; z: number; yaw: number }): void {
-    if (this.interiorController.isInside()) return;
-    const instance = this.interiorController.enter(interiorId, this.sceneManager.scene, this.world.materials);
-    this.world.root.visible = false;
-    this.navigation.cancel();
-    this.interiorSession = {
-      interiorId,
-      exitTarget: { x: exitTarget.x, y: exitTarget.y, z: exitTarget.z, yaw: exitTarget.yaw },
-      instance,
-    };
-    this.player.setCollision(instance.collision);
-    const spawn = instance.definition.entrySpawn;
-    this.placePlayer(spawn.x, spawn.y, spawn.z, spawn.yaw, spawn.yaw - Math.PI);
-    this.clearPromptTimer();
-    this.interactionPrompt.hide();
+    if (this.interiorController.isInside() || this.transitioning) return;
+    this.transitioning = true;
+    void this.fadeTransition(() => {
+      const instance = this.interiorController.enter(interiorId, this.sceneManager.scene, this.world.materials);
+      this.world.root.visible = false;
+      this.navigation.cancel();
+      this.interiorSession = {
+        interiorId,
+        exitTarget: { x: exitTarget.x, y: exitTarget.y, z: exitTarget.z, yaw: exitTarget.yaw },
+        instance,
+      };
+      this.player.setCollision(instance.collision);
+      const spawn = instance.definition.entrySpawn;
+      this.placePlayer(spawn.x, spawn.y, spawn.z, spawn.yaw, spawn.yaw - Math.PI);
+      this.clearPromptTimer();
+      this.interactionPrompt.hide();
+    }).finally(() => { this.transitioning = false; });
   }
 
   private exitInterior(): void {
     const session = this.interiorSession;
-    if (!session) return;
-    const exitTarget = session.exitTarget;
-    this.interiorSession = null;
-    this.clearPromptTimer();
-    this.interiorController.exit(this.sceneManager.scene);
-    this.world.root.visible = true;
-    // Day/night phase may have changed while indoors: refresh the static shadow map.
-    this.sceneManager.lighting.requestShadowRefresh();
-    this.player.setCollision(this.world.collision);
-    this.placePlayer(exitTarget.x, exitTarget.y, exitTarget.z, exitTarget.yaw, exitTarget.yaw - Math.PI);
-    this.interactionPrompt.hide();
+    if (!session || this.transitioning) return;
+    this.transitioning = true;
+    void this.fadeTransition(() => {
+      const exitTarget = session.exitTarget;
+      this.interiorSession = null;
+      this.clearPromptTimer();
+      this.interiorController.exit(this.sceneManager.scene);
+      this.world.root.visible = true;
+      // Day/night phase may have changed while indoors: refresh the static shadow map.
+      this.sceneManager.lighting.requestShadowRefresh();
+      this.player.setCollision(this.world.collision);
+      this.placePlayer(exitTarget.x, exitTarget.y, exitTarget.z, exitTarget.yaw, exitTarget.yaw - Math.PI);
+      this.interactionPrompt.hide();
+    }).finally(() => { this.transitioning = false; });
+  }
+
+  private enterRooftop(): void {
+    if (this.transitioning || this.activeRooftopId) return;
+    this.transitioning = true;
+    void this.fadeTransition(() => {
+      this.navigation.cancel();
+      this.activeRooftopId = LOTE11_ROOFTOP.id;
+      const r = LOTE11_ROOFTOP.roof;
+      this.player.movement.teleport({ x: r.x, y: r.y, z: r.z, facingYaw: r.yaw });
+      this.cameraController.yaw = wrapAngle(r.yaw - Math.PI);
+      this.cameraController.snapTarget();
+      this.clearPromptTimer();
+      this.interactionPrompt.hide();
+    }).finally(() => { this.transitioning = false; });
+  }
+
+  private exitRooftop(): void {
+    if (this.transitioning || !this.activeRooftopId) return;
+    this.transitioning = true;
+    void this.fadeTransition(() => {
+      this.activeRooftopId = null;
+      const g = LOTE11_ROOFTOP.ground;
+      this.player.movement.teleport({ x: g.x, y: 0, z: g.z, facingYaw: g.yaw });
+      this.cameraController.yaw = wrapAngle(g.yaw - Math.PI);
+      this.cameraController.snapTarget();
+      this.clearPromptTimer();
+      this.interactionPrompt.hide();
+    }).finally(() => { this.transitioning = false; });
+  }
+
+  private async fadeTransition(action: () => void): Promise<void> {
+    this.transitionFade.style.opacity = '1';
+    await new Promise<void>((r) => window.setTimeout(r, 160));
+    action();
+    await new Promise<void>((r) => window.setTimeout(r, 60));
+    this.transitionFade.style.opacity = '0';
   }
 
   private openWardrobe(): void {
@@ -632,8 +948,20 @@ export class Game {
     }
   }
 
-  private render(): void {
-    this.sceneManager.render();
+  private updatePerfOverlay(deltaSeconds: number): void {
+    const info = this.sceneManager.renderer.info;
+    this.perfOverlay.update(deltaSeconds, {
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      meshes: this.world.stats.meshCount,
+      quality: this.quality.label,
+    });
+  }
+
+  private render(deltaSeconds: number): void {
+    this.sceneManager.render(deltaSeconds);
   }
 }
 

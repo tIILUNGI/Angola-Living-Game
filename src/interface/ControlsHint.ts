@@ -6,6 +6,7 @@ const HINT_MARKUP = `
   <span class="controls-hint__item"><kbd>M</kbd> Mapa</span>
   <span class="controls-hint__item"><kbd>V</kbd> 1a/3a pessoa</span>
   <span class="controls-hint__item"><kbd>Rato</kbd> Camara</span>
+  <span class="controls-hint__item"><kbd>F4</kbd> Diagnóstico</span>
   <span class="controls-hint__item"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Graficos: <strong class="controls-hint__quality" data-testid="quality-label">Media</strong></span>
 `;
 

@@ -126,6 +126,14 @@ export interface ShrubDefinition {
   readonly scale?: number;
 }
 
+export interface StaircaseDefinition {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+  readonly rotation: number;
+  readonly steps?: number;
+}
+
 export interface WorldPropsData {
   readonly plaza: PlazaDefinition;
   readonly propertyWalls: readonly PropertyWallDefinition[];
@@ -139,6 +147,7 @@ export interface WorldPropsData {
   readonly cableSpans: readonly CableSpanDefinition[];
   readonly containers: readonly ContainerDefinition[];
   readonly manholes: readonly ManholeDefinition[];
+  readonly staircases?: readonly StaircaseDefinition[];
 }
 
 export interface PropBuildOptions {
@@ -245,6 +254,7 @@ export class PropSystem {
     this.addUtilityPoles(propBuilder, data.utilityPoles, collision);
     this.addManholes(propBuilder, data.manholes);
     this.addDrainGrates(propBuilder, collision);
+    this.buildStaircases(propBuilder, data.staircases ?? [], collision);
     this.addBoundary(boundaryBuilder, options.halfExtent);
 
     const props = propBuilder.build({ name: 'street-props', castShadow: true, receiveShadow: true });
@@ -955,6 +965,39 @@ export class PropSystem {
           }
         }
       }
+    }
+  }
+
+  private buildStaircases(b: StaticMeshBuilder, stairs: readonly StaircaseDefinition[], collision: StaticCollisionWorld): void {
+    for (const st of stairs) {
+      const steps = st.steps ?? 8;
+      const stepH = 0.22;
+      const stepD = 0.32;
+      const stepW = 1.4;
+      const baseY = 0;
+      const m = this.materials.get('concrete-light');
+      for (let i = 0; i < steps; i++) {
+        const y = baseY + stepH * (i + 0.5);
+        const localZ = -((steps - 1) * stepD) / 2 + i * stepD;
+        const cos = Math.cos(st.rotation);
+        const sin = Math.sin(st.rotation);
+        const wx = st.x + localZ * sin;
+        const wz = st.z + localZ * cos;
+        b.addBox(m, stepW, stepH, stepD, wx, y, wz, { uvTile: 1.2 });
+      }
+      const totalH = steps * stepH;
+      const totalD = steps * stepD;
+      for (const side of [-1, 1]) {
+        const localX = side * (stepW / 2 - 0.06);
+        const cos = Math.cos(st.rotation);
+        const sin = Math.sin(st.rotation);
+        const wx = st.x + localX * cos;
+        const wz = st.z - localX * sin;
+        b.addBox(this.materials.get('metal-galvanized'), 0.08, 1.0, totalD, wx, totalH / 2 + 0.5, wz, { uvTile: 1 });
+      }
+      addRotatedBoxCollider(collision, 'stair-' + st.id, st.x, st.z, stepW / 2 + 0.1, totalD / 2 + 0.1, st.rotation);
+      this.cameraBoxes.push(rotatedCameraBox(st.x, st.z, stepW / 2 + 0.1, totalD / 2 + 0.1, st.rotation, 0, totalH + 1.2));
+      this.colliderCount += 1;
     }
   }
 

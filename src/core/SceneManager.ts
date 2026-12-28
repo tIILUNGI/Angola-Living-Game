@@ -48,6 +48,9 @@ export class SceneManager {
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, config.maxPixelRatio));
     this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
+    // Static world: refresh shadow map on a throttle instead of every frame.
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
 
     this.lighting = new LightingSystem(this.scene, this.renderer, config.lighting);
     this.currentQuality = getQualitySettings(config.quality);
@@ -73,11 +76,17 @@ export class SceneManager {
     const deviceRatio = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
     this.renderer.setPixelRatio(Math.min(deviceRatio, quality.pixelRatio));
     this.lighting.applyQuality(quality);
+    this.renderer.shadowMap.needsUpdate = true;
     this.handleResize();
     return quality;
   }
 
-  public render(): void {
+  public requestShadowRefresh(): void {
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  public render(_deltaSeconds = 0): void {
+    if (this.disposed) return;
     this.renderer.render(this.scene, this.camera);
   }
 

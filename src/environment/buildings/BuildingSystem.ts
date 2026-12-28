@@ -33,7 +33,7 @@ export class BuildingSystem {
       const built = this.factory.build(definition);
       group.add(built.group);
       buildings.push(built);
-      cameraBoxes.push(built.cameraBox);
+      cameraBoxes.push(...built.cameraOccluders);
       meshCount += built.meshCount;
     }
 

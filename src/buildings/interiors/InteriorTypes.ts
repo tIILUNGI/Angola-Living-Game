@@ -5,7 +5,7 @@ export interface InteriorSpawn {
   readonly yaw: number;
 }
 
-export type InteriorInteractionKind = 'exit' | 'wardrobe' | 'rest' | 'info';
+export type InteriorInteractionKind = 'exit' | 'wardrobe' | 'rest' | 'info' | 'shop';
 
 /** Data-driven interior interaction point in interior local coordinates. */
 export interface InteriorInteractionDefinition {
@@ -30,7 +30,7 @@ export interface InteriorDefinition {
   /** Interactions available inside; at least one must be an exit. */
   readonly interactions: readonly InteriorInteractionDefinition[];
   /** Build function name/kind for runtime. */
-  readonly kind: 'supermarket' | 'player-house';
+  readonly kind: 'supermarket' | 'player-house' | 'cantina' | 'terrace';
 }
 
 /** Returns the exit interaction of an interior definition. */

@@ -121,6 +121,18 @@ export class PlayerMovement {
     return Math.hypot(this.velocity.x, this.velocity.z);
   }
 
+  public teleport(target: { x: number; y: number; z: number; facingYaw?: number }): void {
+    (this.position as { x: number; y: number; z: number }).x = target.x;
+    (this.position as { x: number; y: number; z: number }).y = target.y;
+    (this.position as { x: number; y: number; z: number }).z = target.z;
+    this.velocity.x = 0;
+    this.velocity.y = 0;
+    this.velocity.z = 0;
+    this.grounded = true;
+    this.supportSurfaceY = target.y;
+    if (typeof target.facingYaw === 'number') this.facingYaw = wrapAngle(target.facingYaw);
+  }
+
   public update(deltaSeconds: number, input: MovementInput): void {
     const dt = Math.max(0, deltaSeconds);
     if (dt === 0) {

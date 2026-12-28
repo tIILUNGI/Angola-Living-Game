@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera } from 'three';
 import {
+  pointInsideAabb,
   resolveCameraOcclusion,
   segmentAabbEntryRatio,
   type Aabb3D,
@@ -108,6 +109,30 @@ describe('resolveCameraOcclusion', () => {
     // The same ray against a wall directly ahead is blocked, proving the side box is the only variable.
     const blocked = resolveCameraOcclusion(target, desired, [side, WALL], { padding: 0.28, margin: 0.12 });
     expect(blocked.hit).toBe(true);
+  });
+
+  it('ignores an occluder that contains the follow target (elevated floor/terrace case)', () => {
+    // Building volume covers the whole footprint including the air above the roof.
+    // The player stands on the roof (target above the real floor but inside the box).
+    const building: Aabb3D = { minX: -10, maxX: 10, minY: 0, maxY: 20, minZ: -10, maxZ: 10 };
+    const target = { x: 0, y: 17.6, z: 0 };
+    const desired = { x: 0, y: 18.8, z: 5.6 };
+    expect(pointInsideAabb(target, building, 0.28)).toBe(true);
+    const result = resolveCameraOcclusion(target, desired, [building], { padding: 0.28, margin: 0.12 });
+    expect(result.hit).toBe(false);
+    expect(result.position).toEqual(desired);
+    expect(result.distanceRatio).toBe(1);
+  });
+
+  it('still blocks a different building even when the player is inside their own building volume', () => {
+    const selfBuilding: Aabb3D = { minX: -10, maxX: 10, minY: 0, maxY: 20, minZ: -10, maxZ: 10 };
+    const neighbourWall: Aabb3D = { minX: -2, maxX: 2, minY: 0, maxY: 20, minZ: 2, maxZ: 3.5 };
+    const target = { x: 0, y: 17.6, z: 0 };
+    const desired = { x: 0, y: 17.6, z: 6 };
+    const result = resolveCameraOcclusion(target, desired, [selfBuilding, neighbourWall], { padding: 0.28, margin: 0.12 });
+    expect(result.hit).toBe(true);
+    expect(result.position.z).toBeLessThan(desired.z);
+    expect(result.position.z).toBeLessThan(2);
   });
 });
 

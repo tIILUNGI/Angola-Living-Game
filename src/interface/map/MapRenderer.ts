@@ -1,6 +1,19 @@
 import { MAP_CONFIG } from './MapConfiguration';
-import { worldToMap, worldToMinimap, type MapPoint } from './MapProjection';
+import {
+  minimapNorthIndicatorAngle,
+  playerArrowRotation,
+  worldToMap,
+  worldToMinimap,
+  type MapPoint,
+  type MinimapTransform,
+} from './MapProjection';
 import type { NavPoint } from '../../navigation/NavigationTypes';
+import {
+  BUILDING_ACCESS_COLOR,
+  BUILDING_ACCESS_SHORT,
+  type BuildingAccessClass,
+  type BuildingAccessEntry,
+} from '../../buildings/access/BuildingAccessCatalog';
 
 export interface MapAxisRoad {
   readonly axis: 'ns' | 'ew';
@@ -31,6 +44,9 @@ export interface MapBuilding {
   readonly facing: 'north' | 'south' | 'east' | 'west';
   readonly kind: string;
   readonly provenance?: string;
+  readonly id?: string;
+  /** Real access class of the building (derived from gameplay interactions). */
+  readonly accessClass?: BuildingAccessClass;
 }
 
 export interface MapPoi {
@@ -60,6 +76,7 @@ export interface MapLot {
   readonly name: string;
   readonly kind: 'lote' | 'lote-sujo';
   readonly status: string;
+  readonly provenance?: string;
   readonly x?: number;
   readonly z?: number;
   readonly navigable: boolean;
@@ -75,16 +92,34 @@ export interface MapWorldData {
   readonly lots: readonly MapLot[];
   readonly pendingReferences?: readonly MapPendingReference[];
   readonly legend?: readonly MapLegendEntry[];
+  /** Real accessible entries (interiors, rooftop, landmarks) with typed anchors. */
+  readonly accessEntries?: readonly BuildingAccessEntry[];
+}
+
+const ACCESS_ICON: Readonly<Record<string, string>> = {
+  'interior-access': '◆',
+  'rooftop-access': '▲',
+  accessible: '●',
+  landmark: '★',
+};
+
+function isAccessibleClass(accessClass: BuildingAccessClass | undefined): accessClass is Exclude<BuildingAccessClass, 'restricted'> {
+  return Boolean(accessClass) && accessClass !== 'restricted';
 }
 
 export interface DynamicMapState {
   readonly playerX: number;
   readonly playerZ: number;
+  /** Actual player facing yaw (world convention). */
   readonly playerYaw: number;
+  /** Smoothed heading-up rotation for the minimap (defaults to playerYaw). */
+  readonly minimapRotation?: number;
   readonly destination: NavPoint | null;
   readonly route: readonly NavPoint[];
   /** Name of the interior currently loaded; when set the map hides world position/routes. */
   readonly interiorName?: string | null;
+  /** True while the player stands on an elevated surface (terrace/upper floor). */
+  readonly elevated?: boolean;
 }
 
 const C = MAP_CONFIG.colors;
@@ -100,7 +135,7 @@ export function drawExpandedMap(
   ctx: CanvasRenderingContext2D,
   world: MapWorldData,
   state: DynamicMapState,
-  options: { pan: MapPoint; zoom: number; selectedPoiId?: string | null },
+  options: { pan: MapPoint; zoom: number; selectedPoiId?: string | null; selectedAccessId?: string | null },
 ): void {
   const size = ctx.canvas.width;
   const proj = { worldSize: world.size, canvasSize: size, padding: 18 };
@@ -140,10 +175,24 @@ export function drawExpandedMap(
   // plaza
   drawRectWorld(ctx, world.plaza, proj, options.pan, options.zoom, C.plaza);
 
-  // buildings
+  // buildings (accessible footprints are tinted + outlined with their access color)
   for (const b of world.buildings) {
     const r = buildingRect(b);
-    drawRectWorld(ctx, r, proj, options.pan, options.zoom, b.provenance === 'procedural-fill' ? C.buildingFill : C.building);
+    if (isAccessibleClass(b.accessClass)) {
+      const color = BUILDING_ACCESS_COLOR[b.accessClass];
+      drawRectWorld(ctx, r, proj, options.pan, options.zoom, color);
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      drawRectWorld(ctx, r, proj, options.pan, options.zoom, '#1a211d');
+      ctx.restore();
+      const a = worldToMap(r.minX, r.minZ, proj, options.pan, options.zoom);
+      const c = worldToMap(r.maxX, r.maxZ, proj, options.pan, options.zoom);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(a.x, a.y, c.x - a.x, c.y - a.y);
+    } else {
+      drawRectWorld(ctx, r, proj, options.pan, options.zoom, b.provenance === 'procedural-fill' ? C.buildingFill : C.building);
+    }
   }
 
   const interiorName = state.interiorName ?? null;
@@ -168,18 +217,40 @@ export function drawExpandedMap(
     drawPin(ctx, d.x, d.y, C.destination);
   }
 
+  // Banga Somu zone (procedural-fill reference)
+  {
+    const bMin = worldToMap(-30, 120, proj, options.pan, options.zoom);
+    const bMax = worldToMap(10, 148, proj, options.pan, options.zoom);
+    ctx.fillStyle = 'rgba(180, 120, 70, 0.16)';
+    ctx.strokeStyle = 'rgba(217, 154, 91, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.fillRect(bMin.x, bMax.y, bMax.x - bMin.x, bMin.y - bMax.y);
+    ctx.strokeRect(bMin.x, bMax.y, bMax.x - bMin.x, bMin.y - bMax.y);
+    ctx.fillStyle = '#d99a5b';
+    ctx.font = '10px sans-serif';
+    ctx.fillText('Banga Somu (procedural)', bMin.x + 4, bMax.y + 12);
+  }
+
   // Lots (spatial only when coords exist)
   for (const lot of world.lots ?? []) {
     if (typeof lot.x !== 'number' || typeof lot.z !== 'number') continue;
     const p = worldToMap(lot.x, lot.z, proj, options.pan, options.zoom);
     const selected = options.selectedPoiId === lot.id;
-    ctx.fillStyle = selected ? '#ffffff' : (lot.kind === 'lote-sujo' ? '#c47a5a' : '#d7c27a');
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, selected ? 5 : 4, 0, Math.PI * 2);
-    ctx.fill();
+    const empty = lot.kind === 'lote-sujo';
+    ctx.fillStyle = selected ? '#ffffff' : (lot.provenance ? provenanceColor(lot.provenance) : (empty ? '#c47a5a' : '#d7c27a'));
+    if (empty) {
+      const s2 = selected ? 5 : 4;
+      ctx.fillRect(p.x - s2, p.y - s2, s2 * 2, s2 * 2);
+      ctx.strokeStyle = '#7a4a36';
+      ctx.strokeRect(p.x - s2, p.y - s2, s2 * 2, s2 * 2);
+    } else {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, selected ? 5 : 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = C.text;
     ctx.font = `${selected ? 'bold ' : ''}10px sans-serif`;
-    ctx.fillText(lot.name, p.x + 7, p.y - 6);
+    ctx.fillText(lot.name + (empty ? ' (vazio)' : ''), p.x + 7, p.y - 6);
   }
 
   // POIs
@@ -195,16 +266,62 @@ export function drawExpandedMap(
     ctx.fillText(poi.name, p.x + 7, p.y - 6);
   }
 
-  // Player arrow (north-up map: rotate by yaw; +Z south maps to +y down).
-  if (!interiorName) {
-    const player = worldToMap(state.playerX, state.playerZ, proj, options.pan, options.zoom);
-    drawPlayerArrow(ctx, player.x, player.y, Math.PI - state.playerYaw, 10);
+  // Access markers (real accesses only: interiors, Lote 11 rooftop, landmarks)
+  for (const entry of world.accessEntries ?? []) {
+    const p = worldToMap(entry.x, entry.z, proj, options.pan, options.zoom);
+    const selected = options.selectedAccessId === entry.id;
+    const color = BUILDING_ACCESS_COLOR[entry.accessClass];
+    const isRooftop = entry.accessClass === 'rooftop-access';
+    const r = selected ? 7 : isRooftop ? 6 : 5;
+    ctx.fillStyle = '#121815';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r + 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#121815';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ACCESS_ICON[entry.accessClass] ?? '●', p.x, p.y + 0.5);
+    ctx.textAlign = 'start';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = selected ? '#ffffff' : color;
+    ctx.font = `${selected ? 'bold ' : ''}10px sans-serif`;
+    const label = `${entry.name} · ${BUILDING_ACCESS_SHORT[entry.accessClass]}`;
+    ctx.fillText(label, p.x + 9, p.y + (isRooftop ? -9 : 14));
   }
 
-  // compass
+  // Player arrow (north-up map: rotate by player facing; +Z south maps to +y down).
+  if (!interiorName) {
+    const player = worldToMap(state.playerX, state.playerZ, proj, options.pan, options.zoom);
+    drawPlayerArrow(ctx, player.x, player.y, playerArrowRotation(state.playerYaw), 10);
+  }
+
+  // compass (north is always up on the expanded map)
   ctx.fillStyle = '#f5efe6';
   ctx.font = 'bold 13px sans-serif';
   ctx.fillText('N', size - 20, 22);
+
+  // Elevated surface notice: 2D navigation has no vertical routing, so the map
+  // says so explicitly instead of pretending a terrace route exists.
+  if (!interiorName && state.elevated) {
+    const boxW = Math.min(size - 28, 460);
+    const boxY = size - 62;
+    ctx.fillStyle = 'rgba(30, 22, 14, 0.9)';
+    ctx.fillRect(14, boxY, boxW, 48);
+    ctx.strokeStyle = 'rgba(242, 193, 78, 0.65)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(14, boxY, boxW, 48);
+    ctx.fillStyle = '#f2c14e';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.fillText('Piso elevado: navegação 2D indisponível', 26, boxY + 20);
+    ctx.fillStyle = '#f5efe6';
+    ctx.font = '11px sans-serif';
+    ctx.fillText('Sem rotas verticais — desce ao nível da rua para definir destino.', 26, boxY + 37);
+  }
 
   if (interiorName) {
     ctx.fillStyle = 'rgba(16, 22, 19, 0.86)';
@@ -248,7 +365,14 @@ export function drawMinimap(
     return;
   }
 
-  const transform = { centerX: state.playerX, centerZ: state.playerZ, rotation: state.playerYaw, zoom: 1 };
+  // Heading-up: the map rotates so the player's facing direction points up.
+  const minimapRotation = state.minimapRotation ?? state.playerYaw;
+  const transform: MinimapTransform = {
+    centerX: state.playerX,
+    centerZ: state.playerZ,
+    rotation: minimapRotation,
+    zoom: 1,
+  };
   const wr = MAP_CONFIG.minimapWorldRadius;
 
   // roads
@@ -271,7 +395,18 @@ export function drawMinimap(
   drawRectMinimap(ctx, world.plaza, transform, size, wr, C.plaza);
 
   for (const b of world.buildings) {
-    drawRectMinimap(ctx, buildingRect(b), transform, size, wr, b.provenance === 'procedural-fill' ? '#6f625a' : C.building);
+    const fill = isAccessibleClass(b.accessClass)
+      ? BUILDING_ACCESS_COLOR[b.accessClass]
+      : b.provenance === 'procedural-fill' ? '#6f625a' : C.building;
+    drawRectMinimap(ctx, buildingRect(b), transform, size, wr, fill);
+    if (isAccessibleClass(b.accessClass)) {
+      // Subtle darker veil keeps the footprint readable while the access color
+      // still distinguishes it from restricted buildings at minimap scale.
+      ctx.save();
+      ctx.globalAlpha = 0.45;
+      drawRectMinimap(ctx, buildingRect(b), transform, size, wr, '#141b18');
+      ctx.restore();
+    }
   }
 
   // route
@@ -310,7 +445,28 @@ export function drawMinimap(
     ctx.beginPath(); ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2); ctx.fill();
   }
 
-  // player (always center, pointing up in rotating minimap)
+  // Access markers: interiors (◆), rooftop/terrace (▲, Lote 11) and landmarks.
+  for (const entry of world.accessEntries ?? []) {
+    const p = worldToMinimap(entry.x, entry.z, transform, size, wr);
+    if (Math.hypot(p.x - radius, p.y - radius) > radius - 8) continue;
+    const color = BUILDING_ACCESS_COLOR[entry.accessClass];
+    ctx.fillStyle = '#141b18';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 4.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = color;
+    if (entry.accessClass === 'rooftop-access') {
+      // Distinct triangle so the accessible terrace is identifiable at a glance.
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 4.6);
+      ctx.lineTo(p.x + 4.2, p.y + 3.4);
+      ctx.lineTo(p.x - 4.2, p.y + 3.4);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // player (always centre; heading-up means the player always points up)
   drawPlayerArrow(ctx, radius, radius, 0, 8);
 
   // border ring
@@ -319,10 +475,10 @@ export function drawMinimap(
   ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(radius, radius, radius - 1, 0, Math.PI * 2); ctx.stroke();
 
-  // N indicator (rotates around edge)
-  const northAngle = -transform.rotation - Math.PI / 2;
-  const nx = radius + Math.cos(northAngle) * (radius - 14);
-  const ny = radius + Math.sin(northAngle) * (radius - 14);
+  // N indicator rotates around the edge as the map rotates (heading-up compass).
+  const northAngle = minimapNorthIndicatorAngle(minimapRotation);
+  const nx = radius + Math.sin(northAngle) * (radius - 14);
+  const ny = radius - Math.cos(northAngle) * (radius - 14);
   ctx.fillStyle = '#f5efe6';
   ctx.font = 'bold 11px sans-serif';
   ctx.textAlign = 'center';
@@ -370,7 +526,7 @@ function drawPolylineRoadWorld(
 function strokePolylineMinimap(
   ctx: CanvasRenderingContext2D,
   points: readonly { x: number; z: number }[],
-  transform: { centerX: number; centerZ: number; rotation: number; zoom: number },
+  transform: MinimapTransform,
   canvasSize: number,
   worldRadius: number,
   color: string,
@@ -392,7 +548,7 @@ function strokePolylineMinimap(
 function drawPolylineRoadMinimap(
   ctx: CanvasRenderingContext2D,
   road: MapPolylineRoad,
-  transform: { centerX: number; centerZ: number; rotation: number; zoom: number },
+  transform: MinimapTransform,
   canvasSize: number,
   worldRadius: number,
 ): void {
@@ -418,7 +574,7 @@ function drawRectWorld(
 function drawRectMinimap(
   ctx: CanvasRenderingContext2D,
   rect: { minX: number; maxX: number; minZ: number; maxZ: number },
-  transform: { centerX: number; centerZ: number; rotation: number; zoom: number },
+  transform: MinimapTransform,
   canvasSize: number,
   worldRadius: number,
   fill: string,
@@ -484,7 +640,8 @@ function drawInteriorMinimap(ctx: CanvasRenderingContext2D, size: number, interi
 }
 
 function drawPlayerArrow(ctx: CanvasRenderingContext2D, x: number, y: number, rotation: number, size: number): void {
-  // Expanded map: north-up, arrow rotated by player yaw. Minimap: already rotating, rotation = 0 (up).
+  // Both the expanded map and the minimap are north-up; the arrow is rotated by
+  // playerArrowRotation(facingYaw) so it points where the character faces.
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rotation);

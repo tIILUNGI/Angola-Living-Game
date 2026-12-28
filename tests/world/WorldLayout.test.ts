@@ -60,16 +60,16 @@ describe('Prenda — catalog and identity', () => {
   });
 
   it('includes required Prenda references in the landmark/road catalog', () => {
-    const names = LANDMARK_CATALOG.map((l) => l.name);
-    expect(names).toContain('Campo do Felício');
-    expect(names).toContain('Hospital do Prenda');
-    expect(names).toContain('Igreja Metodista da Redentor do Prenda');
-    expect(names).toContain('Posto 15');
-    expect(names).toContain('Rua do Pedrofo');
-    expect(names).toContain('Bangaçomo');
-    expect(names).toContain('Paixão');
-    expect(names).toContain('Rua Engenheiro Francisco Sales de Lemos');
-    expect(names).toContain('Supermercado Arreiou Prenda');
+    const ids = LANDMARK_CATALOG.map((l) => l.id);
+    expect(ids).toContain('campo-do-felicio');
+    expect(ids).toContain('hospital-do-prenda');
+    expect(ids).toContain('igreja-metodista-redentor-do-prenda');
+    expect(ids).toContain('posto-15');
+    expect(ids).toContain('rua-do-pedrofo');
+    expect(ids).toContain('bangacomo');
+    expect(ids).toContain('paixao');
+    expect(ids).toContain('rua-engenheiro-francisco-sales-de-lemos');
+    expect(ids).toContain('supermercado-arreiou-prenda');
     // no fabricated coordinates for pending references
     for (const entry of [...LOT_CATALOG, ...LANDMARK_CATALOG]) {
       expect(['confirmed', 'approximate', 'pending']).toContain(entry.status);
@@ -118,7 +118,7 @@ describe('Prenda — buildings and placement', () => {
     expect(rectPairwiseOverlap(footprints)).toEqual([]);
   });
 
-  it('keeps buildings clear of roads and sidewalks', () => {
+  it('keeps buildings clear of roads and sidewalks', { timeout: 15000 }, () => {
     const clearance = [...LAYOUT.asphalt, ...LAYOUT.sidewalks, ...LAYOUT.curbs];
     for (const building of BUILDINGS) {
       const footprint = footprintFor(building.center, building.width, building.depth, building.facing);

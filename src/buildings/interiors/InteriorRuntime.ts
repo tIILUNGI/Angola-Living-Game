@@ -393,6 +393,18 @@ function finalizeInterior(def: InteriorDefinition, c: InteriorBuild, ownsMateria
           { x: 0, y: 2.8, z: 3.2, intensity: 8, distance: 10 },
           { x: -5.8, y: 2.6, z: 3.2, intensity: 6, distance: 8 },
         ]
+      : def.kind === 'cantina'
+      ? [
+          { x: 0, y: 2.5, z: 0.5, intensity: 7, distance: 8 },
+          { x: -2.2, y: 2.4, z: -2.0, intensity: 5, distance: 6.5 },
+          { x: 2.0, y: 2.4, z: -2.0, intensity: 5, distance: 6.5 },
+        ]
+      : def.kind === 'terrace'
+      ? [
+          { x: 0, y: 3.5, z: 0, intensity: 10, distance: 18 },
+          { x: -3, y: 3.0, z: -2, intensity: 6, distance: 12 },
+          { x: 3, y: 3.0, z: 2, intensity: 6, distance: 12 },
+        ]
       : [
           { x: -3.2, y: 2.35, z: 1.6, intensity: 7, distance: 8 },
           { x: -3.0, y: 2.35, z: -3.2, intensity: 6, distance: 7 },
@@ -436,8 +448,103 @@ function finalizeInterior(def: InteriorDefinition, c: InteriorBuild, ownsMateria
  * Builds an interior scene with one merged mesh per material (reusing the
  * game's MaterialLibrary when supplied) and a matching collision/camera model.
  */
+function buildCantina(materials: MaterialLibrary): InteriorBuild {
+  const c = new InteriorBuild(12, materials);
+  const H = 2.8;
+  const wall: MaterialKey = 'plaster-cream';
+  const frame: MaterialKey = 'frame-wood';
+
+  c.box('ceramic', 8, 0.2, 8, 0, -0.1, 0, { uvTile: 2 });
+  c.box('plaster-white', 8, 0.2, 8, 0, H + 0.1, 0, { uvTile: 3 });
+  c.wall(wall, 'w-back', -4.15, 4.15, -4.15, -3.85, H);
+  c.wall(wall, 'w-left', -4.15, -3.85, -4.15, 4.15, H);
+  c.wall(wall, 'w-right', 3.85, 4.15, -4.15, 4.15, H);
+  c.ceilingOccluder(-4.15, 4.15, -4.15, 4.15, H);
+  c.cameraBoxes.push({ minX: -4.15, maxX: 4.15, minZ: 3.85, maxZ: 4.15, minY: 0, maxY: H });
+  // front wall with entrance
+  c.wall(wall, 'w-front-a', -4, -0.9, 3.85, 4.15, H, 0, false);
+  c.wall(wall, 'w-front-b', 0.9, 4, 3.85, 4.15, H, 0, false);
+  c.wall(wall, 'w-front-top', -0.9, 0.9, 3.85, 4.15, H - 2.2, 2.2, false);
+  c.barrier('w-front-door-barrier', -0.95, 0.95, 3.8, 4.2);
+  addDoorFrame(c, frame, true, -0.9, 0.9, 4.0, H, 2.2);
+  c.box('wood-green', 1.72, 2.15, 0.07, 0, 1.08, 3.93, { uvTile: 1.2 });
+  c.cylinder('metal-galvanized', 0.03, 0.03, 0.1, 0.62, 1.05, 3.86, { rx: Math.PI / 2, segments: 8 });
+
+  // counter / balcão
+  c.furniture('wood-dark', 'counter', 2.6, 1.0, 0.8, 0, 0.9, 0, 1.5);
+  c.box('wood', 2.7, 0.06, 0.9, 0, 1.03, 0.9, { uvTile: 1.4 });
+  c.box('metal-galvanized', 0.5, 0.04, 0.35, -0.8, 1.07, 0.85, { uvTile: 1 });
+  c.box('fabric-red', 0.28, 0.12, 0.2, 0.1, 1.12, 0.8, { uvTile: 1 });
+  c.box('fabric-blue', 0.22, 0.16, 0.22, 0.5, 1.14, 0.9, { uvTile: 1 });
+
+  // shelves behind counter
+  c.furniture('wood', 'shelf-back', 0.45, 1.9, 2.6, 3.4, -1.2, 0, 1.5);
+  for (const y of [0.45, 0.9, 1.35, 1.75]) {
+    c.box('wood-dark', 0.5, 0.04, 2.7, 3.4, y, -1.2, { uvTile: 1.2 });
+  }
+  // products
+  const colors: MaterialKey[] = ['fabric-red','fabric-blue','fabric-green','plaster-yellow','fabric-cream','plaster-terracotta'];
+  for (let i=0;i<18;i++){ const y = 0.55 + Math.floor(i/6)*0.45; const z = -2.2 + (i%6)*0.45; c.box(colors[i%colors.length], 0.12, 0.18, 0.12, 3.3, y, z, { uvTile: 1 }); }
+
+  // fridge / cold drinks
+  c.furniture('metal-galvanized', 'fridge', 0.9, 1.8, 0.7, -3.2, -3.2, 0, 1.6);
+  c.box('glass-light', 0.72, 1.3, 0.04, -3.2, 1.0, -2.84, { uvTile: 1.2 });
+  c.box('fabric-blue', 0.18, 0.24, 0.14, -3.2, 0.5, -3.2, { uvTile: 1 });
+  c.box('fabric-green', 0.18, 0.24, 0.14, -3.0, 0.5, -3.2, { uvTile: 1 });
+
+  // small table for waiting
+  c.furniture('wood-dark', 'table', 0.9, 0.75, 0.7, -2.0, 2.0, 0, 1.4);
+  c.box('wood', 1.0, 0.06, 0.8, -2.0, 0.78, 2.0, { uvTile: 1.4 });
+  c.box('wood-dark', 0.4, 0.45, 0.4, -2.7, 0.225, 2.0, { uvTile: 1.2 });
+  c.box('wood-dark', 0.4, 0.45, 0.4, -1.3, 0.225, 2.0, { uvTile: 1.2 });
+
+  // poster/sign
+  c.box('fabric-cream', 1.0, 0.7, 0.04, -1.5, 1.8, -3.82, { uvTile: 1 });
+  c.box('fabric-red', 0.7, 0.12, 0.05, -1.5, 2.0, -3.8, { uvTile: 1 });
+
+  return c;
+}
+
+function buildTerrace(materials: MaterialLibrary): InteriorBuild {
+  const c = new InteriorBuild(12, materials);
+  const H = 1.2; // railing height
+  // rooftop floor
+  c.box('concrete-light', 10, 0.25, 8, 0, -0.125, 0, { uvTile: 2.5 });
+  // low parapet/railing
+  c.wall('concrete', 'rail-back', -5.1, 5.1, -4.1, -3.9, H);
+  c.wall('concrete', 'rail-left', -5.1, -4.9, -4.1, 4.1, H);
+  c.wall('concrete', 'rail-right', 4.9, 5.1, -4.1, 4.1, H);
+  c.wall('concrete', 'rail-front-a', -5.1, -1.0, 3.9, 4.1, H);
+  c.wall('concrete', 'rail-front-b', 1.0, 5.1, 3.9, 4.1, H);
+  // stair access opening barrier low step marker
+  c.box('concrete', 2.0, 0.1, 0.3, 0, 0.05, 3.95, { uvTile: 1 });
+  // small water tank / rooftop room hint
+  c.furniture('metal-galvanized', 'tank', 1.2, 1.2, 1.2, 3.2, -2.6, 0, 1.5);
+  c.box('concrete', 1.6, 0.25, 1.6, 3.2, 0.125, -2.6, { uvTile: 1.2 });
+  // bench
+  c.furniture('wood', 'bench-seat', 1.6, 0.45, 0.5, -2.5, 2.6, 0, 1.2);
+  c.furniture('wood-dark', 'bench-back', 1.6, 0.5, 0.1, -2.5, 3.0, 0, 1.2);
+  // planter
+  c.furniture('ceramic', 'planter', 1.2, 0.5, 0.5, -3.6, -2.8, 0, 1.1);
+  c.box('grass', 1.0, 0.15, 0.35, -3.6, 0.55, -2.8, { uvTile: 1 });
+  // clothesline/pole simple
+  c.cylinder('metal-galvanized', 0.05, 0.05, 2.0, -1.5, 1.0, -2.5, { segments: 8 });
+  c.cylinder('metal-galvanized', 0.05, 0.05, 2.0, 1.5, 1.0, -2.5, { segments: 8 });
+  c.box('fabric-cream', 3.0, 0.02, 0.25, 0, 1.8, -2.5, { uvTile: 1 });
+  // no ceiling occluders (open sky)
+  c.cameraBoxes.push({ minX: -5.1, maxX: 5.1, minZ: -4.1, maxZ: -3.9, minY: 0, maxY: H });
+  c.cameraBoxes.push({ minX: -5.1, maxX: -4.9, minZ: -4.1, maxZ: 4.1, minY: 0, maxY: H });
+  c.cameraBoxes.push({ minX: 4.9, maxX: 5.1, minZ: -4.1, maxZ: 4.1, minY: 0, maxY: H });
+  c.cameraBoxes.push({ minX: -5.1, maxX: -1.0, minZ: 3.9, maxZ: 4.1, minY: 0, maxY: H });
+  c.cameraBoxes.push({ minX: 1.0, maxX: 5.1, minZ: 3.9, maxZ: 4.1, minY: 0, maxY: H });
+  return c;
+}
+
 export function createInterior(def: InteriorDefinition, sharedMaterials?: MaterialLibrary): InteriorInstance {
   const materials = sharedMaterials ?? new MaterialLibrary();
-  const build = def.kind === 'supermarket' ? buildSupermarket(materials) : buildPlayerHouse(materials);
+  const build = def.kind === 'supermarket' ? buildSupermarket(materials)
+    : def.kind === 'cantina' ? buildCantina(materials)
+    : def.kind === 'terrace' ? buildTerrace(materials)
+    : buildPlayerHouse(materials);
   return finalizeInterior(def, build, sharedMaterials === undefined);
 }

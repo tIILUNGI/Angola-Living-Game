@@ -8,7 +8,12 @@ export interface NavigationState {
   readonly status: NavigationStatus;
   readonly destination: NavPoint | null;
   readonly route: readonly NavPoint[];
+  /** Length of the remaining route in metres (0 when there is no route). */
   readonly remainingDistance: number;
+  /** Human-readable name of the chosen destination, when known. */
+  readonly destinationLabel: string | null;
+  /** True when the requested point was not walkable and was moved to the nearest approach point. */
+  readonly adjusted: boolean;
 }
 
 function dist(a: NavPoint, b: NavPoint): number {
@@ -39,6 +44,10 @@ export class NavigationController {
   private destination: NavPoint | null = null;
   private route: NavPoint[] = [];
   private status: NavigationStatus = 'idle';
+  private label: string | null = null;
+  /** Point the caller asked for (before resolving to a walkable approach point). */
+  private requested: NavPoint | null = null;
+  private adjusted = false;
 
   public constructor(grid: NavigationGrid, config: NavigationConfiguration = DEFAULT_NAVIGATION_CONFIGURATION) {
     this.grid = grid;
@@ -51,6 +60,8 @@ export class NavigationController {
       destination: this.destination,
       route: this.route,
       remainingDistance: this.route.length > 1 ? pathLength(this.route) : 0,
+      destinationLabel: this.label,
+      adjusted: this.adjusted,
     };
   }
 
@@ -66,11 +77,15 @@ export class NavigationController {
     return this.status;
   }
 
-  public setDestination(destination: NavPoint | null, playerPos: NavPoint): NavigationState {
+  public setDestination(destination: NavPoint | null, playerPos: NavPoint, label: string | null = null): NavigationState {
     if (!destination) {
       this.cancel();
       return this.getState();
     }
+    const trimmed = label?.trim() ?? '';
+    this.label = trimmed.length > 0 ? trimmed : null;
+    this.requested = { x: destination.x, z: destination.z };
+    this.adjusted = false;
     if (!this.grid.isInside(destination.x, destination.z)) {
       this.destination = { ...destination };
       this.route = [];
@@ -86,6 +101,9 @@ export class NavigationController {
     this.destination = null;
     this.route = [];
     this.status = 'idle';
+    this.label = null;
+    this.requested = null;
+    this.adjusted = false;
   }
 
   public update(playerPos: NavPoint): NavigationState {
@@ -121,18 +139,19 @@ export class NavigationController {
 
   private recompute(playerPos: NavPoint): void {
     if (!this.destination) return;
-    const requested = this.destination;
-    const path = findPath(this.grid, playerPos, requested);
+    const goal = this.destination;
+    const path = findPath(this.grid, playerPos, goal);
     if (!path || path.length < 2) {
       // No walkable route from the player to the requested point.
       this.route = [];
       this.status = 'blocked';
+      this.adjusted = this.requested ? dist(this.requested, this.destination) > 0.01 : false;
       return;
     }
-    if (this.grid.isWalkableWorld(requested.x, requested.z)) {
+    if (this.grid.isWalkableWorld(goal.x, goal.z)) {
       // The requested point is walkable: arrive exactly at it, not at the
       // centre of its navigation cell.
-      path[path.length - 1] = { ...requested };
+      path[path.length - 1] = { ...goal };
       this.route = path;
     } else {
       // Requested point lies inside an obstacle/off-grid: the route's last
@@ -142,6 +161,7 @@ export class NavigationController {
       const resolved = path[path.length - 1];
       this.destination = { x: resolved.x, z: resolved.z };
     }
+    this.adjusted = this.requested ? dist(this.requested, this.destination) > 0.01 : false;
     this.status = dist(playerPos, this.destination) <= this.config.arrivalDistance ? 'arrived' : 'active';
   }
 

@@ -16,15 +16,18 @@ function makeController() {
 describe('NavigationController', () => {
   it('selects destination and computes a route', () => {
     const nav = makeController();
-    const state = nav.setDestination({ x: 20, z: 0 }, { x: -20, z: 0 });
+    const state = nav.setDestination({ x: 20, z: 0 }, { x: -20, z: 0 }, 'Ponto teste');
     expect(state.status).toBe('active');
     expect(state.destination).toEqual({ x: 20, z: 0 });
     expect(state.route.length).toBeGreaterThan(2);
+    expect(state.destinationLabel).toBe('Ponto teste');
+    expect(state.remainingDistance).toBeGreaterThan(0);
+    expect(state.adjusted).toBe(false);
   });
 
   it('marks arrival and can be cancelled', () => {
     const nav = makeController();
-    nav.setDestination({ x: 10, z: 20 }, { x: 9, z: 20 });
+    nav.setDestination({ x: 10, z: 20 }, { x: 9, z: 20 }, 'Chegada');
     let state = nav.update({ x: 10, z: 20 });
     expect(state.status).toBe('arrived');
     nav.cancel();
@@ -32,6 +35,8 @@ describe('NavigationController', () => {
     expect(state.status).toBe('idle');
     expect(state.destination).toBeNull();
     expect(state.route.length).toBe(0);
+    expect(state.destinationLabel).toBeNull();
+    expect(state.remainingDistance).toBe(0);
   });
 
   it('recomputes when player deviates from route', () => {

@@ -49,6 +49,46 @@ export function applyLookDelta(
   };
 }
 
+/** Anchor for the seated panoramic view (feet position on the seat + facing). */
+export interface SeatedCameraAnchor {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly facingYaw: number;
+}
+
+export interface SeatedCameraConfiguration extends ThirdPersonCameraConfiguration {
+  /** Field of view used while seated (degrees). */
+  readonly fov: number;
+  /** Minimum horizontal radius around the pivot (never enters the seated character). */
+  readonly minHorizontalDistance: number;
+  /** Exponential smoothing rate for the panoramic look target (1/s). */
+  readonly lookSmoothing: number;
+  /** Exponential smoothing rate for entering/leaving the seated state (1/s). */
+  readonly blendSmoothing: number;
+}
+
+/**
+ * Seated panoramic camera: a closer, comfortable orbit around the seated
+ * person at seated-head height, with gentle pitch limits and damped rotation.
+ * It is an independent camera state: the player controller is frozen while it
+ * is active and the camera glides in/out instead of snapping.
+ */
+export const SEATED_CAMERA_CONFIGURATION: SeatedCameraConfiguration = {
+  distance: 3.3,
+  height: 0.25,
+  targetHeight: 0.98,
+  minPitch: -0.1,
+  maxPitch: 0.85,
+  initialPitch: 0.2,
+  sensitivity: 0.0022,
+  followSmoothing: 6,
+  fov: 56,
+  minHorizontalDistance: 1.2,
+  lookSmoothing: 11,
+  blendSmoothing: 7,
+};
+
 export interface CameraControllerOptions {
   windowTarget?: Window;
   documentTarget?: Document;
@@ -93,6 +133,21 @@ export class CameraController {
   private lastManualLookAt = -Infinity;
   private readonly recenterDelayMs = 900;
   private readonly recenterSpeed = 2.2;
+  private readonly baseFov: number;
+  private seated: {
+    anchor: { x: number; y: number; z: number };
+    active: boolean;
+    weight: number;
+    yaw: number;
+    pitch: number;
+    targetYaw: number;
+    targetPitch: number;
+  } | null = null;
+  private readonly normalPos = new Vector3();
+  private readonly normalLook = new Vector3();
+  private readonly seatedPos = new Vector3();
+  private readonly seatedLook = new Vector3();
+  private readonly tmpLook = new Vector3();
 
   public constructor(
     camera: PerspectiveCamera,
@@ -103,6 +158,7 @@ export class CameraController {
     this.camera = camera;
     this.canvas = canvas;
     this.config = config;
+    this.baseFov = camera.fov;
     this.pitch = config.initialPitch;
     this.win = options.windowTarget ?? window;
     this.doc = options.documentTarget ?? document;
@@ -166,6 +222,48 @@ export class CameraController {
   }
 
   /**
+   * Enters the seated panoramic state. Safe to call once per sitting; the
+   * transition blends smoothly from the current view over a few frames.
+   */
+  public enterSeatedView(anchor: SeatedCameraAnchor): void {
+    const cfg = SEATED_CAMERA_CONFIGURATION;
+    const behind = wrapAngle(anchor.facingYaw + Math.PI);
+    if (this.seated) {
+      this.seated.anchor = { x: anchor.x, y: anchor.y, z: anchor.z };
+      this.seated.active = true;
+      this.seated.targetYaw = behind;
+      return;
+    }
+    this.seated = {
+      anchor: { x: anchor.x, y: anchor.y, z: anchor.z },
+      active: true,
+      weight: 0,
+      // Start from the current orbit angle so the rotation eases into the
+      // natural behind-the-seat framing instead of snapping.
+      yaw: this.yaw,
+      pitch: clampPitch(this.pitch, cfg.minPitch, cfg.maxPitch),
+      targetYaw: behind,
+      targetPitch: cfg.initialPitch,
+    };
+  }
+
+  /** Leaves the seated state; the camera glides back to the normal follow camera. */
+  public leaveSeatedView(): void {
+    if (this.seated) {
+      this.seated.active = false;
+    }
+  }
+
+  public isSeatedView(): boolean {
+    return this.seated?.active === true;
+  }
+
+  /** 0 = normal camera, 1 = fully seated panoramic camera. */
+  public getSeatedBlend(): number {
+    return this.seated?.weight ?? 0;
+  }
+
+  /**
    * Advances the camera. `targetPosition` is the player's feet position.
    */
   public update(deltaSeconds: number, targetPosition: Vector3Like, opts: CameraUpdateOptions = {}): void {
@@ -194,6 +292,9 @@ export class CameraController {
       const lookZ = targetPosition.z - Math.cos(this.yaw) * Math.cos(this.pitch);
       this.camera.lookAt(lookX, lookY, lookZ);
       this.occluded = false;
+      this.normalPos.copy(this.camera.position);
+      this.normalLook.set(lookX, lookY, lookZ);
+      this.applySeatedBlend(dt);
       return;
     }
 
@@ -250,6 +351,105 @@ export class CameraController {
 
     this.camera.position.set(resolved.x, resolved.y, resolved.z);
     this.camera.lookAt(this.target.x, this.target.y, this.target.z);
+    this.normalPos.copy(this.camera.position);
+    this.normalLook.copy(this.target);
+    this.applySeatedBlend(dt);
+  }
+
+  /**
+   * Computes the seated panoramic camera and blends it with the normal camera
+   * according to the eased transition weight. Runs no-op when never seated.
+   */
+  private applySeatedBlend(dt: number): void {
+    const s = this.seated;
+    if (!s) {
+      if (Math.abs(this.camera.fov - this.baseFov) > 0.01) {
+        this.camera.fov = this.baseFov;
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
+    const cfg = SEATED_CAMERA_CONFIGURATION;
+    const lookAlpha = 1 - Math.exp(-cfg.lookSmoothing * dt);
+    const blendAlpha = 1 - Math.exp(-cfg.blendSmoothing * dt);
+    s.yaw = lerpAngle(s.yaw, s.targetYaw, lookAlpha);
+    s.pitch += (s.targetPitch - s.pitch) * lookAlpha;
+    const goal = s.active ? 1 : 0;
+    s.weight += (goal - s.weight) * blendAlpha;
+
+    const pivotX = s.anchor.x;
+    const pivotY = s.anchor.y + cfg.targetHeight;
+    const pivotZ = s.anchor.z;
+    const offset = computeOrbitOffset(
+      s.yaw,
+      clampPitch(s.pitch, cfg.minPitch, cfg.maxPitch),
+      cfg,
+    );
+    let desiredX = pivotX + offset.x;
+    let desiredY = Math.max(s.anchor.y + 0.55, pivotY + offset.y);
+    let desiredZ = pivotZ + offset.z;
+    let hit = false;
+    if (this.getOccluders) {
+      const occluders = this.getOccluders();
+      if (occluders.length > 0) {
+        const result = resolveCameraOcclusion(
+          { x: pivotX, y: pivotY, z: pivotZ },
+          { x: desiredX, y: desiredY, z: desiredZ },
+          occluders,
+          { padding: 0.22, margin: 0.1 },
+        );
+        if (result.hit) {
+          hit = true;
+          desiredX = result.position.x;
+          desiredY = Math.max(s.anchor.y + 0.55, result.position.y);
+          desiredZ = result.position.z;
+        }
+      }
+    }
+    // Occluders (bench, walls, parked props) may pull the camera in, but it
+    // must never pass into the seated character: keep a minimum radius.
+    let hx = desiredX - pivotX;
+    let hz = desiredZ - pivotZ;
+    const hDist = Math.hypot(hx, hz);
+    if (hDist < cfg.minHorizontalDistance) {
+      if (hDist > 1e-4) {
+        hx /= hDist;
+        hz /= hDist;
+      } else {
+        hx = Math.sin(s.yaw);
+        hz = Math.cos(s.yaw);
+      }
+      desiredX = pivotX + hx * cfg.minHorizontalDistance;
+      desiredZ = pivotZ + hz * cfg.minHorizontalDistance;
+    }
+    this.seatedPos.set(desiredX, desiredY, desiredZ);
+    this.seatedLook.set(pivotX, pivotY - 0.06, pivotZ);
+
+    if (s.weight >= 0.999) {
+      this.camera.position.copy(this.seatedPos);
+      this.camera.lookAt(this.seatedLook);
+      this.occluded = hit;
+    } else {
+      const w = s.weight * s.weight * (3 - 2 * s.weight);
+      this.camera.position.lerpVectors(this.normalPos, this.seatedPos, w);
+      this.tmpLook.lerpVectors(this.normalLook, this.seatedLook, w);
+      this.camera.lookAt(this.tmpLook);
+      if (s.active) this.occluded = false;
+      else this.occluded = this.occluded || hit;
+    }
+    const fov = this.baseFov + (cfg.fov - this.baseFov) * s.weight;
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+    if (!s.active && s.weight < 0.002) {
+      s.weight = 0;
+      this.seated = null;
+      if (Math.abs(this.camera.fov - this.baseFov) > 0.001) {
+        this.camera.fov = this.baseFov;
+        this.camera.updateProjectionMatrix();
+      }
+    }
   }
 
   public dispose(): void {
@@ -277,6 +477,22 @@ export class CameraController {
       return;
     }
     if (deltaX === 0 && deltaY === 0) return;
+    if (this.seated?.active) {
+      // Seated panoramic look: damped, comfort-clamped and independent from
+      // the normal orbit camera angle.
+      const seated = SEATED_CAMERA_CONFIGURATION;
+      const nextSeated = applyLookDelta(
+        this.seated.targetYaw,
+        this.seated.targetPitch,
+        deltaX,
+        deltaY,
+        { ...this.config, sensitivity: seated.sensitivity, minPitch: seated.minPitch, maxPitch: seated.maxPitch },
+      );
+      this.seated.targetYaw = nextSeated.yaw;
+      this.seated.targetPitch = nextSeated.pitch;
+      this.lastManualLookAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      return;
+    }
     const next = applyLookDelta(this.yaw, this.pitch, deltaX, deltaY, this.config);
     this.yaw = next.yaw;
     this.pitch = next.pitch;

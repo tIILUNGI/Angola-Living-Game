@@ -50,6 +50,9 @@ export class Player {
   private readonly pantsMats: MeshStandardMaterial[] = [];
   private shoesMats: MeshStandardMaterial[] = [];
   private appearance: PlayerAppearance = DEFAULT_APPEARANCE;
+  private heightAboveGround = 0;
+  /** Vertical offset applied to the whole body by a pose (e.g. seated on a bench). */
+  private poseOffsetY = 0;
   private disposed = false;
 
   public constructor() {
@@ -246,11 +249,26 @@ export class Player {
     this.character.add(this.legL, this.legR, this.upperBody, this.referenceCenter);
   }
 
+  /**
+   * Sets a pose-driven vertical offset for the whole character (legs + torso).
+   * Kept separate from `setTransform` so the animation and the gameplay
+   * transform can run in any order without overwriting each other.
+   */
+  public setPoseOffsetY(offsetY: number): void {
+    this.poseOffsetY = Number.isFinite(offsetY) ? offsetY : 0;
+    this.character.position.y = this.heightAboveGround + this.poseOffsetY;
+  }
+
+  public getPoseOffsetY(): number {
+    return this.poseOffsetY;
+  }
+
   public setTransform(x: number, y: number, z: number, facingYaw: number, groundY = 0): void {
     const heightAboveGround = Math.max(0, y - groundY);
+    this.heightAboveGround = heightAboveGround;
     this.object3D.position.set(x, groundY, z);
     this.object3D.rotation.y = facingYaw;
-    this.character.position.y = heightAboveGround;
+    this.character.position.y = heightAboveGround + this.poseOffsetY;
 
     const lift = Math.min(1, heightAboveGround / 2);
     this.shadow.scale.setScalar(1 - 0.35 * lift);

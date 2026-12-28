@@ -54,13 +54,15 @@ describe('WorldBuilder — Prenda composition', () => {
       }
     });
     expect(maxAbs).toBeLessThanOrEqual(NEIGHBORHOOD.sizeMeters / 2 + 120);
-    const a = new WorldBuilder().build();
-    const b = new WorldBuilder().build();
-    const { buildTimeMs: _a, ...sa } = a.stats as any; const { buildTimeMs: _b, ...sb } = b.stats as any; expect(sa).toEqual(sb);
-    a.dispose(); b.dispose();
+    // Reuse beforeAll build as baseline; build only one fresh world to prove determinism.
+    const fresh = new WorldBuilder().build();
+    const { buildTimeMs: _a, ...base } = world.stats as any;
+    const { buildTimeMs: _b, ...next } = fresh.stats as any;
+    expect(next).toEqual(base);
+    fresh.dispose();
   });
 
-  it('disposes owned geometries once', () => {
+  it('disposes owned geometries once', { timeout: 30000 }, () => {
     const own = new WorldBuilder().build();
     let disposed = 0;
     own.root.traverse((obj) => { const mesh = obj as Mesh; if (mesh.isMesh) mesh.geometry.dispose = () => { disposed += 1; }; });

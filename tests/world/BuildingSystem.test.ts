@@ -177,10 +177,11 @@ describe('BuildingSystem â€” geometry vs. declared coordinates', () => {
     }
   });
 
-  it('gives the camera an occluder box that matches the structural walls and total height', () => {
-    expect(result.cameraBoxes).toHaveLength(BUILDINGS.length);
+  it('gives the camera structural wall occluders and separate roof solids (no full-building air volume)', () => {
+    expect(result.cameraBoxes.length).toBeGreaterThanOrEqual(BUILDINGS.length);
     for (let i = 0; i < BUILDINGS.length; i += 1) {
       const built = result.buildings[i];
+      const def = BUILDINGS[i];
       const box = built.cameraBox;
       // Wall-only footprint: a player (radius 0.35) can never stand inside the padded
       // occluder (padding 0.28), so the follow target is never swallowed by a facade
@@ -190,8 +191,29 @@ describe('BuildingSystem â€” geometry vs. declared coordinates', () => {
       expect(box.minZ).toBe(built.footprint.minZ);
       expect(box.maxZ).toBe(built.footprint.maxZ);
       expect(box.minY).toBe(0);
-      expect(box.maxY).toBeCloseTo(built.height, 6);
-      expect(built.height).toBeGreaterThan(built.cameraBox.minY);
+      // Structural walls only: keeps the air above a flat roof/terrace free.
+      expect(box.maxY).toBeCloseTo(def.wallHeight, 6);
+
+      // Roof/fixture occluders exist above the walls, but they must not cover the
+      // whole roof deck as one solid block (that would collapse the camera on terraces).
+      const roofBoxes = built.cameraOccluders.slice(1);
+      expect(roofBoxes.length).toBeGreaterThan(0);
+      for (const roofBox of roofBoxes) {
+        expect(roofBox.maxY).toBeGreaterThan(def.wallHeight - 0.01);
+        expect(roofBox.maxY).toBeLessThanOrEqual(built.height + 0.35);
+      }
+      if (def.roofType === 'flat') {
+        const coversWholeDeck = roofBoxes.some(
+          (r) =>
+            r.minX <= built.footprint.minX + 0.5 &&
+            r.maxX >= built.footprint.maxX - 0.5 &&
+            r.minZ <= built.footprint.minZ + 0.5 &&
+            r.maxZ >= built.footprint.maxZ - 0.5 &&
+            r.minY <= def.wallHeight + 0.3 &&
+            r.maxY >= def.wallHeight + 1.0,
+        );
+        expect(coversWholeDeck, `${def.id} flat roof must not be one solid camera block`).toBe(false);
+      }
     }
   });
 

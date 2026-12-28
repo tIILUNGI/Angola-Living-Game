@@ -15,10 +15,18 @@ import type {
   TreeDefinition,
   UtilityPoleDefinition,
 } from '../../environment/props/PropSystem';
-import type { RoadDefinition } from '../../environment/roads/RoadLayout';
+import {
+  computeRoadLayout,
+  isPolylineRoad,
+  subtractIntervals,
+  type Interval,
+  type RoadDefinition,
+} from '../../environment/roads/RoadLayout';
 import { findBuilding, resolveBuildingExterior } from '../../environment/buildings/BuildingEntrance';
-import { footprintFor, type Rect } from '../../world/WorldCoordinates';
+import { expandRect, footprintFor, pointInRect, type Rect } from '../../world/WorldCoordinates';
 import { createPlotForBuilding, createPrendaUrbanism, LOCAL_ROADS } from './prendaUrbanism';
+import { LOT_WORLD_PLACEMENTS, LANDMARK_WORLD_PLACEMENTS, lotPlacementRect } from './prendaLots';
+import { createLotBuildings } from './prendaLotBuildings';
 
 export type RefStatus = 'confirmed' | 'approximate' | 'pending';
 
@@ -379,6 +387,34 @@ const NAMED_BUILDINGS: readonly BuildingDefinition[] = [
     provenance: 'approximate',
   },
   {
+    id: 'cantina-mamadu',
+    name: 'Cantina Mamadu',
+    kind: 'shop',
+    facing: 'north',
+    center: { x: -10, z: 114 },
+    width: 9,
+    depth: 7,
+    floors: 1,
+    floorHeight: 3.2,
+    wallHeight: 3.6,
+    wall: 'plaster-yellow',
+    plinth: 'concrete-light',
+    trim: 'trim-cream',
+    frame: 'frame-dark',
+    roof: 'roof-zinc',
+    roofType: 'flat',
+    windows: { columns: 2, sideColumns: 1 },
+    storefront: { sign: 'CANTINA MAMADU', background: '#b85a1a', foreground: '#fff7e6', bays: 1, awning: 'fabric-red' },
+    entrance: {
+      label: 'Entrar na Cantina Mamadu',
+      interiorId: 'interior-cantina-mamadu',
+      doorLocalX: 0,
+      radius: 1.9,
+      approachDistance: 1.6,
+    },
+    provenance: 'procedural-fill',
+  },
+  {
     id: 'casa-prenda-1',
     name: 'Casa de bairro 1',
     kind: 'house-single',
@@ -466,6 +502,11 @@ const BASE_BENCHES: readonly BenchDefinition[] = [
   { x: -6, z: 10, rotation: -Math.PI / 2 },
   { x: -10, z: 6, rotation: 0 },
   { x: -10, z: 24, rotation: Math.PI },
+  // Banga Somu (procedural-fill)
+  { x: -14, z: 126, rotation: Math.PI / 2 },
+  { x: -14, z: 140, rotation: Math.PI / 2 },
+  { x: -6, z: 126, rotation: -Math.PI / 2 },
+  { x: -6, z: 140, rotation: -Math.PI / 2 },
 ];
 
 const BASE_PLANTERS: readonly PlanterDefinition[] = [
@@ -480,16 +521,23 @@ const BASE_BOLLARDS: readonly BollardDefinition[] = [
 export const MARKET_STALLS: readonly MarketStallDefinition[] = [
   { id: 'banca-prenda-1', sign: 'BANCA DO PRENDA', background: '#b53a2a', x: -95, z: 110, rotation: Math.PI, width: 3.4, depth: 2.4, awning: 'fabric-red', produce: 'fruit' },
   { id: 'banca-prenda-2', sign: 'FRESCOS DO PRENDA', background: '#2c6b3f', x: -85, z: 110, rotation: Math.PI, width: 3.4, depth: 2.4, awning: 'fabric-green', produce: 'vegetables' },
+  // Banga Somu (mercado popular / praça, procedural-fill)
+  { id: 'banga-somu-1', sign: 'BANGA SOMU', background: '#8a3d1a', x: -24, z: 126, rotation: Math.PI / 2, width: 3.2, depth: 2.2, awning: 'fabric-red', produce: 'vegetables' },
+  { id: 'banga-somu-2', sign: 'FUBA E FEIJAO', background: '#6b4a1f', x: -24, z: 134, rotation: Math.PI / 2, width: 3.0, depth: 2.2, awning: 'fabric-cream', produce: 'mixed' },
+  { id: 'banga-somu-3', sign: 'FRUTA FRESCA', background: '#2e6a3a', x: -24, z: 142, rotation: Math.PI / 2, width: 3.0, depth: 2.2, awning: 'fabric-green', produce: 'fruit' },
+  { id: 'banga-somu-4', sign: 'PEIXE E TOMATE', background: '#2f5f7a', x: 4, z: 126, rotation: -Math.PI / 2, width: 3.2, depth: 2.2, awning: 'fabric-blue', produce: 'vegetables' },
+  { id: 'banga-somu-5', sign: 'ROUPA E BAZAR', background: '#7a2f5f', x: 4, z: 134, rotation: -Math.PI / 2, width: 3.0, depth: 2.2, awning: 'fabric-red', produce: 'mixed' },
+  { id: 'banga-somu-6', sign: 'MAMADU MERCEARIA', background: '#b85a1a', x: 4, z: 142, rotation: -Math.PI / 2, width: 3.0, depth: 2.2, awning: 'fabric-cream', produce: 'mixed' },
 ];
 
 const BASE_LAMPS: readonly LampDefinition[] = [
   { x: -55, z: -150, rotation: Math.PI / 2, style: 'street' },
   { x: -55, z: -90, rotation: Math.PI / 2, style: 'street' },
-  { x: -55, z: -10, rotation: Math.PI / 2, style: 'street' },
+  { x: -55, z: -6.55, rotation: Math.PI / 2, style: 'street' },
   { x: -55, z: 70, rotation: Math.PI / 2, style: 'street' },
   { x: -25, z: -150, rotation: -Math.PI / 2, style: 'street' },
   { x: -25, z: -90, rotation: -Math.PI / 2, style: 'street' },
-  { x: -25, z: -10, rotation: -Math.PI / 2, style: 'street' },
+  { x: -25, z: -6.55, rotation: -Math.PI / 2, style: 'street' },
   { x: -25, z: 70, rotation: -Math.PI / 2, style: 'street' },
   { x: -165, z: -90, rotation: Math.PI / 2, style: 'street' },
   { x: -165, z: 10, rotation: Math.PI / 2, style: 'street' },
@@ -526,7 +574,7 @@ const BASE_LAMPS: readonly LampDefinition[] = [
   { x: 180, z: 70, rotation: Math.PI / 2, style: 'street' },
   { x: -80, z: 150, rotation: Math.PI / 2, style: 'street' },
   { x: -120, z: 150, rotation: Math.PI / 2, style: 'street' },
-  { x: -180, z: 170, rotation: Math.PI / 2, style: 'street' }
+  { x: -180, z: 171.45, rotation: Math.PI / 2, style: 'street' }
 ];
 
 export const UTILITY_POLES: readonly UtilityPoleDefinition[] = [
@@ -557,8 +605,10 @@ const BASE_TREES: readonly TreeDefinition[] = [
   { x: -170, z: -50, variant: 5, kind: 'fruit' },
   { x: -180, z: 120, variant: 6, kind: 'street', scale: 1.1 },
   { x: -70, z: 120, variant: 7, kind: 'fruit' },
-  { x: 80, z: -170, variant: 8, kind: 'street' },
-  { x: 160, z: -190, variant: 9, kind: 'palm', scale: 1.0 },
+  // Relocated off the carriageway (were on via-local-nascente / middle of the
+  // via-local-poente x via-local-norte-1 crossroads) to nearby free verges.
+  { x: 84, z: -172, variant: 8, kind: 'street' },
+  { x: 155, z: -183.5, variant: 9, kind: 'palm', scale: 1.0 },
   { x: 30, z: -180, variant: 10, kind: 'fruit' },
   { x: 60, z: -150, variant: 11, kind: 'street' },
   { x: -200, z: -20, variant: 12, kind: 'street' },
@@ -601,13 +651,38 @@ const BASE_GROUND_PATCHES: readonly GroundPatchDefinition[] = [
   { id: 'patio-supermercado', material: 'gravel', height: 0.022, rect: { minX: 4, maxX: 36, minZ: -93.0, maxZ: -90.6 } },
 ];
 
+// Banga Somu - habitações populares densas ao redor (procedural-fill, respeitoso)
+// Small houses placed around the public market space; no walled plots so circulation stays open.
+const BANGA_SOMU_HOUSES: readonly BuildingDefinition[] = [
+  { id: 'banga-somu-casa-1', name: 'Casa popular Banga Somu 1', kind: 'house-single', facing: 'south', center: { x: -54, z: 156 }, width: 8, depth: 7, floors: 1, floorHeight: 3.0, wallHeight: 3.3, wall: 'plaster-sand', plinth: 'concrete-light', trim: 'trim-cream', frame: 'frame-wood', roof: 'roof-zinc', roofType: 'flat', roofRise: 0, windows: { columns: 2, sideColumns: 1, grilles: true }, provenance: 'procedural-fill' },
+  { id: 'banga-somu-casa-2', name: 'Casa popular Banga Somu 2', kind: 'house-single', facing: 'south', center: { x: -28, z: 158 }, width: 7.5, depth: 6.5, floors: 1, floorHeight: 3.0, wallHeight: 3.2, wall: 'plaster-cream', plinth: 'concrete', trim: 'trim-white', frame: 'frame-dark', roof: 'roof-tile-weathered', roofType: 'gable', roofRise: 0.8, windows: { columns: 2, sideColumns: 1, grilles: true }, provenance: 'procedural-fill' },
+  { id: 'banga-somu-casa-3', name: 'Casa popular Banga Somu 3', kind: 'house-single', facing: 'south', center: { x: -16, z: 156 }, width: 7, depth: 6.5, floors: 1, floorHeight: 3.0, wallHeight: 3.2, wall: 'plaster-ochre', plinth: 'concrete-light', trim: 'trim-cream', frame: 'frame-wood', roof: 'roof-zinc', roofType: 'flat', roofRise: 0, windows: { columns: 2, sideColumns: 1, grilles: true }, provenance: 'procedural-fill' },
+  { id: 'banga-somu-casa-4', name: 'Casa popular Banga Somu 4', kind: 'house-single', facing: 'south', center: { x: 20, z: 156 }, width: 7.5, depth: 6.5, floors: 1, floorHeight: 3.0, wallHeight: 3.2, wall: 'plaster-blue', plinth: 'concrete', trim: 'trim-white', frame: 'frame-green', roof: 'roof-zinc', roofType: 'flat', roofRise: 0, windows: { columns: 2, sideColumns: 1, grilles: true }, provenance: 'procedural-fill' },
+  { id: 'banga-somu-casa-5', name: 'Casa popular Banga Somu 5', kind: 'house-single', facing: 'north', center: { x: -54, z: 122 }, width: 7, depth: 6.5, floors: 1, floorHeight: 3.0, wallHeight: 3.2, wall: 'plaster-rose', plinth: 'concrete-light', trim: 'trim-cream', frame: 'frame-dark', roof: 'roof-tile-weathered', roofType: 'gable', roofRise: 0.8, windows: { columns: 2, sideColumns: 1, grilles: true }, provenance: 'procedural-fill' },
+  { id: 'banga-somu-casa-6', name: 'Casa popular Banga Somu 6', kind: 'house-single', facing: 'north', center: { x: 20, z: 122 }, width: 7, depth: 6.5, floors: 1, floorHeight: 3.0, wallHeight: 3.2, wall: 'plaster-green', plinth: 'concrete', trim: 'trim-white', frame: 'frame-wood', roof: 'roof-zinc', roofType: 'flat', roofRise: 0, windows: { columns: 2, sideColumns: 1, grilles: true }, provenance: 'procedural-fill' },
+];
+
 // --- Procedural urbanism (deterministic, marked procedural-fill) -------------
 // Landmark geometry above is hand-authored; everything below is generated block
 // fill that must never overlap landmarks, roads, the plaza, the market, parking
 // courts, the hospital forecourt or the fixed base trees.
+const LOT_BUILDINGS = createLotBuildings(LOT_WORLD_PLACEMENTS);
+const RESERVED_LOT_RECTS = LOT_WORLD_PLACEMENTS
+  .filter((p) => p.kind === 'empty-lot')
+  .map((p) => ({ id: p.lotId, rect: lotPlacementRect(p) }));
+const RESERVED_LANDMARK_RECTS = LANDMARK_WORLD_PLACEMENTS.map((p) => ({
+  id: p.id,
+  rect: {
+    minX: p.center.x - p.width / 2 - 2,
+    maxX: p.center.x + p.width / 2 + 2,
+    minZ: p.center.z - p.depth / 2 - 2,
+    maxZ: p.center.z + p.depth / 2 + 2,
+  },
+}));
+
 const URBANISM = createPrendaUrbanism({
   halfExtent: NEIGHBORHOOD.sizeMeters / 2,
-  namedBuildings: NAMED_BUILDINGS,
+  namedBuildings: [...NAMED_BUILDINGS, ...LOT_BUILDINGS, ...BANGA_SOMU_HOUSES],
   roads: ROADS,
   seed: 331,
   reservedRects: [
@@ -620,6 +695,8 @@ const URBANISM = createPrendaUrbanism({
     { id: 'patio-hospital', rect: { minX: 88, maxX: 152, minZ: -184, maxZ: -146 } },
     { id: 'contentor-centro', rect: { minX: 55, maxX: 65, minZ: -74.5, maxZ: -65.5 } },
     { id: 'contentor-poente', rect: { minX: -180, maxX: -170, minZ: 115, maxZ: 125 } },
+    ...RESERVED_LOT_RECTS,
+    ...RESERVED_LANDMARK_RECTS,
     ...BASE_TREES.map((tree, index) => ({
       id: `arvore-base-${index + 1}`,
       rect: { minX: tree.x - 2.2, maxX: tree.x + 2.2, minZ: tree.z - 2.2, maxZ: tree.z + 2.2 },
@@ -636,13 +713,53 @@ const NAMED_PLOTS = [
   { id: 'casa-prenda-3', ...createPlotForBuilding(findBuilding(NAMED_BUILDINGS, 'casa-prenda-3'), 5, 'metal-dark', 'plaster-sand') },
 ] as const;
 
-export const BUILDINGS: readonly BuildingDefinition[] = [...NAMED_BUILDINGS, ...URBANISM.buildings];
+const LOT_PLOTS = LOT_BUILDINGS
+  .filter((b) => b.id !== 'lote-11-predio-cooperantes')
+  .map((b, i) => ({ id: b.id, ...createPlotForBuilding(b, 3.5, i % 2 === 0 ? 'metal-dark' : 'metal-green', i % 3 === 0 ? 'plaster-sand' : 'plaster-cream') }));
+
+const COOPERANTES_PLOT = (() => {
+  const b = LOT_BUILDINGS.find((x) => x.id === 'lote-11-predio-cooperantes');
+  return b ? [{ id: b.id, ...createPlotForBuilding(b, 4.5, 'metal-dark', 'concrete-light') }] : [];
+})();
+
+function makeEmptyLotWall(id: string, rect: {minX:number;maxX:number;minZ:number;maxZ:number}, gateSide: 'south'|'north'|'east'|'west', material: 'plaster-sand'|'plaster-cream'|'concrete-light'): PropertyWallDefinition {
+  const {minX,maxX,minZ,maxZ}=rect;
+  const gateW = 1.8;
+  const cx=(minX+maxX)/2, cz=(minZ+maxZ)/2;
+  const segments = [] as {from:{x:number;z:number}; to:{x:number;z:number}}[];
+  const gates = [] as {from:{x:number;z:number}; to:{x:number;z:number}; material:'metal-dark'|'metal-green'; height:number}[];
+  const addGate = (from:{x:number;z:number}, to:{x:number;z:number}) => { gates.push({from,to,material:'metal-dark',height:1.7}); };
+  // south side
+  if(gateSide==='south'){ segments.push({from:{x:minX,z:maxZ},to:{x:cx-gateW/2,z:maxZ}}); addGate({x:cx-gateW/2,z:maxZ},{x:cx+gateW/2,z:maxZ}); segments.push({from:{x:cx+gateW/2,z:maxZ},to:{x:maxX,z:maxZ}}); }
+  else segments.push({from:{x:minX,z:maxZ},to:{x:maxX,z:maxZ}});
+  // north
+  if(gateSide==='north'){ segments.push({from:{x:maxX,z:minZ},to:{x:cx+gateW/2,z:minZ}}); addGate({x:cx+gateW/2,z:minZ},{x:cx-gateW/2,z:minZ}); segments.push({from:{x:cx-gateW/2,z:minZ},to:{x:minX,z:minZ}}); }
+  else segments.push({from:{x:maxX,z:minZ},to:{x:minX,z:minZ}});
+  // west
+  if(gateSide==='west'){ segments.push({from:{x:minX,z:maxZ},to:{x:minX,z:cz+gateW/2}}); addGate({x:minX,z:cz+gateW/2},{x:minX,z:cz-gateW/2}); segments.push({from:{x:minX,z:cz-gateW/2},to:{x:minX,z:minZ}}); }
+  else segments.push({from:{x:minX,z:maxZ},to:{x:minX,z:minZ}});
+  // east
+  if(gateSide==='east'){ segments.push({from:{x:maxX,z:minZ},to:{x:maxX,z:cz-gateW/2}}); addGate({x:maxX,z:cz-gateW/2},{x:maxX,z:cz+gateW/2}); segments.push({from:{x:maxX,z:cz+gateW/2},to:{x:maxX,z:maxZ}}); }
+  else segments.push({from:{x:maxX,z:minZ},to:{x:maxX,z:maxZ}});
+  return { id, material, height: 1.8, segments, gates };
+}
+
+const EMPTY_LOT_WALLS: readonly PropertyWallDefinition[] = [
+  makeEmptyLotWall('muro-lote-23-sujo', lotPlacementRect(LOT_WORLD_PLACEMENTS.find(p=>p.lotId==='lote-23-lote-sujo')!), 'south', 'plaster-sand'),
+  makeEmptyLotWall('muro-lote-24-sujo', lotPlacementRect(LOT_WORLD_PLACEMENTS.find(p=>p.lotId==='lote-24-lote-sujo')!), 'south', 'concrete-light'),
+];
+
+export const BUILDINGS: readonly BuildingDefinition[] = [...NAMED_BUILDINGS, ...LOT_BUILDINGS, ...BANGA_SOMU_HOUSES, ...URBANISM.buildings];
 
 /** Footprints (and walled plots) that fixed street furniture must stay clear of. */
 const OCCUPIED_RECTS: readonly Rect[] = [
   ...BUILDINGS.map((def) => footprintFor(def.center, def.width, def.depth, def.facing)),
   ...URBANISM.plotRects.map((entry) => entry.rect),
   ...NAMED_PLOTS.map((plot) => plot.rect),
+  ...LOT_PLOTS.map((plot) => plot.rect),
+  ...COOPERANTES_PLOT.map((plot) => plot.rect),
+  ...RESERVED_LOT_RECTS.map((r) => r.rect),
+  ...RESERVED_LANDMARK_RECTS.map((r) => r.rect),
 ];
 const isOccupied = (x: number, z: number, pad = 0.45): boolean =>
   OCCUPIED_RECTS.some((rect) => x >= rect.minX - pad && x <= rect.maxX + pad && z >= rect.minZ - pad && z <= rect.maxZ + pad);
@@ -654,10 +771,95 @@ const NAMED_LAMPS: readonly LampDefinition[] = [
   { x: 29.6, z: -92.4, rotation: Math.PI / 2, style: 'plaza' },
 ];
 
-export const PROPERTY_WALLS: readonly PropertyWallDefinition[] = [
-  ...NAMED_PLOTS.flatMap((plot) => plot.walls),
-  ...URBANISM.propertyWalls,
-];
+/**
+ * Plot walls are axis-aligned rectangles around houses. A few lots sit close
+ * enough to a road that their yard wall (or front wall) lands inside the
+ * asphalt / sidewalk corridor. Every wall segment (and gate) is clipped
+ * against the road corridor rectangles so no wall crosses a carriageway, a
+ * crosswalk or a sidewalk.
+ */
+function clipWallsToRoadCorridors(
+  walls: readonly PropertyWallDefinition[],
+  roads: readonly RoadDefinition[],
+  halfExtent: number,
+): PropertyWallDefinition[] {
+  const layout = computeRoadLayout(roads, halfExtent);
+  const corridors: Rect[] = [
+    ...layout.asphalt.map((piece) => piece.rect),
+    ...layout.sidewalks.map((piece) => piece.rect),
+    ...layout.curbs.map((piece) => piece.rect),
+    ...roads.filter(isPolylineRoad).map((road) => {
+      const xs = road.points.map((p) => p.x);
+      const zs = road.points.map((p) => p.z);
+      const pad = road.width / 2 + road.sidewalkWidth;
+      return {
+        minX: Math.min(...xs) - pad,
+        maxX: Math.max(...xs) + pad,
+        minZ: Math.min(...zs) - pad,
+        maxZ: Math.max(...zs) + pad,
+      };
+    }),
+  ];
+
+  const clipSegment = (
+    from: { x: number; z: number },
+    to: { x: number; z: number },
+  ): Array<{ from: { x: number; z: number }; to: { x: number; z: number } }> => {
+    const vertical = Math.abs(from.x - to.x) < 1e-6;
+    const horizontal = Math.abs(from.z - to.z) < 1e-6;
+    if (!vertical && !horizontal) return [{ from, to }];
+    let pieces: Interval[] = vertical
+      ? [{ min: Math.min(from.z, to.z), max: Math.max(from.z, to.z) }]
+      : [{ min: Math.min(from.x, to.x), max: Math.max(from.x, to.x) }];
+    // Small clearance so wall ends never even touch the corridor boundary.
+    const clearance = 0.06;
+    for (const rect of corridors) {
+      const fixed = vertical ? from.x : from.z;
+      const lo = (vertical ? rect.minX : rect.minZ) - clearance;
+      const hi = (vertical ? rect.maxX : rect.maxZ) + clearance;
+      if (fixed <= lo || fixed >= hi) continue;
+      const cut: Interval = vertical
+        ? { min: rect.minZ - clearance, max: rect.maxZ + clearance }
+        : { min: rect.minX - clearance, max: rect.maxX + clearance };
+      pieces = pieces.flatMap((piece) => subtractIntervals(piece, [cut]));
+    }
+    const minLen = 0.12;
+    return pieces
+      .filter((piece) => piece.max - piece.min > minLen)
+      .map((piece) => (vertical
+        ? { from: { x: from.x, z: piece.min }, to: { x: from.x, z: piece.max } }
+        : { from: { x: piece.min, z: from.z }, to: { x: piece.max, z: from.z } }));
+  };
+
+  const clipped: PropertyWallDefinition[] = [];
+  for (const wall of walls) {
+    const segments: { from: { x: number; z: number }; to: { x: number; z: number } }[] = [];
+    for (const seg of wall.segments) {
+      segments.push(...clipSegment(seg.from, seg.to));
+    }
+    const gates: { from: { x: number; z: number }; to: { x: number; z: number }; material: 'metal-dark' | 'metal-green'; height: number }[] = [];
+    for (const gate of wall.gates) {
+      for (const piece of clipSegment(gate.from, gate.to)) {
+        gates.push({ ...gate, from: piece.from, to: piece.to });
+      }
+    }
+    if (segments.length === 0 && gates.length === 0) continue;
+    clipped.push({ ...wall, segments, gates });
+  }
+  return clipped;
+}
+
+export const PROPERTY_WALLS: readonly PropertyWallDefinition[] = clipWallsToRoadCorridors(
+  [
+    ...NAMED_PLOTS.flatMap((plot) => plot.walls),
+    ...LOT_PLOTS.flatMap((plot) => plot.walls),
+    ...COOPERANTES_PLOT.flatMap((plot) => plot.walls),
+    ...EMPTY_LOT_WALLS,
+    ...URBANISM.propertyWalls,
+  ],
+  ROADS,
+  NEIGHBORHOOD.sizeMeters / 2,
+);
 export const BENCHES: readonly BenchDefinition[] = [...BASE_BENCHES, ...URBANISM.benches];
 export const PLANTERS: readonly PlanterDefinition[] = [...BASE_PLANTERS, ...URBANISM.planters];
 export const BOLLARDS: readonly BollardDefinition[] = [...BASE_BOLLARDS, ...URBANISM.bollards];
@@ -666,11 +868,37 @@ export const LAMPS: readonly LampDefinition[] = [
   ...NAMED_LAMPS.filter((lamp) => !OCCUPIED_RECTS.some((r) => lamp.x > r.minX && lamp.x < r.maxX && lamp.z > r.minZ && lamp.z < r.maxZ)),
   ...URBANISM.lamps,
 ];
-export const TREES: readonly TreeDefinition[] = [...BASE_TREES, ...URBANISM.trees];
+export const TREES: readonly TreeDefinition[] = [
+  ...BASE_TREES.filter((tree) => !BUILDINGS.some((b) => {
+    const fp = footprintFor(b.center, b.width, b.depth, b.facing);
+    return pointInRect(tree.x, tree.z, expandRect(fp, 1.0));
+  })),
+  ...URBANISM.trees,
+];
+const EMPTY_LOT_SHRUBS: readonly ShrubDefinition[] = [
+  // Lote 23 - Lote Sujo (mais seco/irregular)
+  { x: -68, z: 138, scale: 0.9 }, { x: -60, z: 145, scale: 0.7 }, { x: -72, z: 147, scale: 0.8 }, { x: -55, z: 140, scale: 0.6 },
+  // Lote 24 - Lote Sujo (mais verde/vegetacao espontanea)
+  { x: 92, z: 135, scale: 1.0 }, { x: 100, z: 142, scale: 0.9 }, { x: 106, z: 134, scale: 0.8 }, { x: 96, z: 146, scale: 0.7 },
+];
+
 export const SHRUBS: readonly ShrubDefinition[] = [
   ...BASE_SHRUBS.filter((shrub) => !isOccupied(shrub.x, shrub.z)),
+  ...EMPTY_LOT_SHRUBS,
   ...URBANISM.shrubs,
 ];
+const EMPTY_LOT_PATCHES: readonly GroundPatchDefinition[] = [
+  { id: 'lote-23-sujo-solo', material: 'soil', height: 0.016, rect: { minX: -74.5, maxX: -49.5, minZ: 133.5, maxZ: 150.5 } },
+  { id: 'lote-23-sujo-cascalho', material: 'gravel', height: 0.02, rect: { minX: -70, maxX: -58, minZ: 136, maxZ: 145 } },
+  { id: 'lote-24-sujo-solo', material: 'soil', height: 0.015, rect: { minX: 84.5, maxX: 111.5, minZ: 128.5, maxZ: 147.5 } },
+  { id: 'lote-24-sujo-relva', material: 'grass', height: 0.018, rect: { minX: 90, maxX: 106, minZ: 132, maxZ: 144 } },
+  // Banga Somu (praça/mercado popular, procedural-fill)
+  { id: 'banga-somu-piso', material: 'gravel', height: 0.018, rect: { minX: -30, maxX: 10, minZ: 120, maxZ: 148 } },
+  { id: 'banga-somu-circulacao', material: 'soil', height: 0.014, rect: { minX: -32, maxX: 12, minZ: 118, maxZ: 150 } },
+  // Rua do Pedrofo (referência viária procedural-fill - faixa de terra batida)
+  { id: 'rua-do-pedrofo-faixa', material: 'gravel', height: 0.012, rect: { minX: -110, maxX: -30, minZ: 117, maxZ: 123 } },
+];
+
 export const GROUND_PATCHES: readonly GroundPatchDefinition[] = [
   ...BASE_GROUND_PATCHES,
   ...NAMED_PLOTS.map((plot) => ({
@@ -679,6 +907,13 @@ export const GROUND_PATCHES: readonly GroundPatchDefinition[] = [
     height: 0.018,
     rect: { minX: plot.rect.minX + 0.35, maxX: plot.rect.maxX - 0.35, minZ: plot.rect.minZ + 0.35, maxZ: plot.rect.maxZ - 0.35 },
   })),
+  ...LOT_PLOTS.map((plot) => ({
+    id: `quintal-${plot.id}`,
+    material: 'grass' as const,
+    height: 0.018,
+    rect: { minX: plot.rect.minX + 0.35, maxX: plot.rect.maxX - 0.35, minZ: plot.rect.minZ + 0.35, maxZ: plot.rect.maxZ - 0.35 },
+  })),
+  ...EMPTY_LOT_PATCHES,
   ...URBANISM.groundPatches,
 ];
 
@@ -702,6 +937,7 @@ export interface WorldData {
   readonly trees: readonly TreeDefinition[];
   readonly shrubs: readonly ShrubDefinition[];
   readonly groundPatches?: readonly GroundPatchDefinition[];
+  readonly staircases?: readonly { readonly id: string; readonly x: number; readonly z: number; readonly rotation: number; readonly steps?: number }[];
 }
 
 export const WORLD_DATA: WorldData = {
@@ -724,6 +960,14 @@ export const WORLD_DATA: WorldData = {
   trees: TREES,
   shrubs: SHRUBS,
   groundPatches: GROUND_PATCHES,
+  staircases: [
+    // Lote 11 - Prédio dos Cooperantes (acesso ao terraço; procedural-fill).
+    // Moved from the east yard strip (x 157.06..159.94) that overlapped the
+    // via-local-poente carriageway/sidewalk to the open strip just north of the
+    // Lote 11 plot wall (plot north wall z=-62.15, building north wall z=-61),
+    // where the foot is reached on foot from the via-local-poente sidewalk.
+    { id: 'lote-11-rooftop-stairs', x: 147.5, z: -63.2, rotation: Math.PI / 2, steps: 10 },
+  ],
 };
 
 
@@ -753,6 +997,8 @@ export interface MapLotEntry {
   readonly name: string;
   readonly kind: 'lote' | 'lote-sujo';
   readonly status: RefStatus;
+  /** Placement provenance in the playable slice. */
+  readonly provenance?: 'confirmed' | 'approximate' | 'procedural-fill';
   /** Present only when a real/approximate position exists in the current slice. */
   readonly x?: number;
   readonly z?: number;
@@ -775,16 +1021,21 @@ const LOT_BUILDING_IDS: Readonly<Record<string, string>> = {
   'lote-06': 'lote-6',
 };
 
-// Only lots with a localised building in the current slice are navigable, and
-// their marker sits on the walkable approach point in front of the door.
+// All 24 lots get a world placement (approximate for 1-6, procedural-fill for
+// 7-24). This makes every lot visible/navigable in the playable slice while the
+// catalog keeps geographic status/provenance explicit (no fake real coords).
+const LOT_PLACEMENT_BY_ID = new Map(LOT_WORLD_PLACEMENTS.map((lot) => [lot.lotId, lot]));
 export const MAP_LOT_CATALOG: readonly MapLotEntry[] = LOT_CATALOG.map((lot) => {
   const buildingId = LOT_BUILDING_IDS[lot.id];
-  const pos = buildingId ? exteriorApproach(buildingId) : undefined;
+  const placement = LOT_PLACEMENT_BY_ID.get(lot.id);
+  const pos = buildingId ? exteriorApproach(buildingId) : placement ? { x: placement.center.x, z: placement.center.z } : undefined;
+  const provenance = placement?.placementProvenance ?? (pos ? 'approximate' : 'procedural-fill');
   return {
     id: lot.id,
     name: lot.name,
     kind: lot.kind === 'lote-sujo' ? 'lote-sujo' : 'lote',
-    status: pos ? lot.status : 'pending',
+    status: lot.status,
+    provenance,
     x: pos?.x,
     z: pos?.z,
     navigable: Boolean(pos),
@@ -798,6 +1049,12 @@ export const MAP_POIS: readonly MapPoiDefinition[] = [
   { id: 'poi-mesquita-do-prenda', name: 'Mesquita do Prenda', kind: 'landmark', status: 'approximate', provenance: 'approximate', ...exteriorApproach('mesquita-do-prenda'), navigable: true, notes: 'Posição aproximada (OSM/Mapcarta); ponto de abordagem da entrada.' },
   { id: 'poi-supermercado-arreiou-prenda', name: 'Supermercado Arreiou Prenda', kind: 'commerce', status: 'pending', provenance: 'procedural-fill', ...exteriorApproach('supermercado-arreiou-prenda'), navigable: true, notes: 'Localização real pendente; posição procedural-fill na fatia para o supermercado jogável (ponto de abordagem da porta).' },
   { id: 'poi-largo-do-prenda', name: 'Largo do Prenda', kind: 'public', status: 'approximate', provenance: 'procedural-fill', x: -10, z: 20.8, navigable: true, notes: 'Espaço público da fatia; ponto livre junto à fonte.' },
+  { id: 'poi-banga-somu', name: 'Banga Somu', kind: 'public', status: 'pending', provenance: 'procedural-fill', x: -10, z: 134, navigable: true, notes: 'Tambem referido como Bangacomo; localizacao real pendente. Praca/mercado popular procedural-fill.' },
+  { id: 'poi-cantina-mamadu', name: 'Cantina Mamadu', kind: 'commerce', status: 'pending', provenance: 'procedural-fill', ...exteriorApproach('cantina-mamadu'), navigable: true, notes: 'Comercio local procedural-fill integrado ao espaco Banga Somu.' },
+  { id: 'poi-igreja-metodista-redentor-do-prenda', name: 'Igreja Metodista da Redentor do Prenda', kind: 'landmark', status: 'pending', provenance: 'procedural-fill', x: 132, z: -104, navigable: true, notes: 'Nome preservado; localizacao real pendente; representacao procedural-fill.' },
+  { id: 'poi-posto-15', name: 'Posto 15', kind: 'landmark', status: 'pending', provenance: 'procedural-fill', x: -26, z: -150, navigable: true, notes: 'Referencia local; localizacao real pendente; representacao procedural-fill.' },
+  { id: 'poi-rua-do-pedrofo', name: 'Rua do Pedrofo', kind: 'landmark', status: 'pending', provenance: 'procedural-fill', x: -70, z: 120, navigable: true, notes: 'Nome preservado; tracado real pendente; referencia viaria procedural-fill.' },
+  { id: 'poi-paixao', name: 'Paixao', kind: 'landmark', status: 'pending', provenance: 'procedural-fill', x: 68, z: 120, navigable: true, notes: 'Referencia local; localizacao real pendente; representacao procedural-fill.' },
 ];
 
 

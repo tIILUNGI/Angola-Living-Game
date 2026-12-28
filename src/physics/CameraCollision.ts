@@ -81,10 +81,28 @@ export function segmentAabbEntryRatio(
   return tMax < 0 || tMin > 1 ? null : Math.max(0, tMin);
 }
 
+/** True when `point` lies inside the box (optionally inflated by `padding`). */
+export function pointInsideAabb(point: Vec3, box: Aabb3D, padding = 0): boolean {
+  return (
+    point.x >= box.minX - padding &&
+    point.x <= box.maxX + padding &&
+    point.y >= box.minY - padding &&
+    point.y <= box.maxY + padding &&
+    point.z >= box.minZ - padding &&
+    point.z <= box.maxZ + padding
+  );
+}
+
 /**
  * Pulls the camera in front of the nearest occluder between the follow target
  * and the desired camera position. Returns the desired position unchanged when
  * nothing blocks the view.
+ *
+ * Occluders that already contain the follow target are skipped: they cannot
+ * occlude the view from the target's own position, and letting the slab test
+ * return entry ratio 0 for them would collapse the camera onto the character
+ * (for example when the follow target is above a building volume, on a walkable
+ * roof/terrace or any other elevated floor).
  */
 export function resolveCameraOcclusion(
   target: Vec3,
@@ -106,6 +124,7 @@ export function resolveCameraOcclusion(
   let nearestRatio = 1;
   let hit = false;
   for (const box of occluders) {
+    if (pointInsideAabb(target, box, padding)) continue;
     const entry = segmentAabbEntryRatio(target, desired, box, padding);
     if (entry !== null && entry < nearestRatio) {
       nearestRatio = entry;

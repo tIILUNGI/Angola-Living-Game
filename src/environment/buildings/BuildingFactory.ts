@@ -139,7 +139,10 @@ export interface BuiltBuilding {
   readonly id: string;
   readonly group: Group;
   readonly footprint: Rect;
+  /** Structural walls box (ground → wallHeight); never includes the open air above a roof. */
   readonly cameraBox: Aabb3D;
+  /** Every camera occluder of this building: walls box first, then roof/rooftop solids. */
+  readonly cameraOccluders: readonly Aabb3D[];
   readonly height: number;
   readonly meshCount: number;
 }
@@ -200,17 +203,26 @@ export class BuildingFactory {
     const footprint = footprintFor(def.center, def.width, def.depth, def.facing);
     const roofExtra = def.roofType === 'flat' ? (def.waterTank || def.rooftopRoom ? 2.7 : 0.85) : def.roofRise ?? 1.5;
     const totalHeight = def.wallHeight + roofExtra;
-    // The camera occluder follows the structural walls only. Overhanging balconies,
-    // porches and eaves are thin and sit above the player's torso; inflating the box
-    // to cover them would swallow the follow target whenever the player hugs a facade,
-    // collapsing the third-person camera into the character.
-    const cameraBox = this.makeCameraBox(footprint, totalHeight);
+    // The structural camera occluder follows the enclosed walls only (ground →
+    // wall top). Overhanging balconies, porches and eaves are thin and sit above
+    // the player's torso; inflating the walls box to cover them would swallow the
+    // follow target whenever the player hugs a facade, collapsing the third-person
+    // camera into the character. The volume above the wall top is covered by
+    // separate roof/rooftop occluders (sloped roof volume, parapets, rooftop room,
+    // water tank, solar panels), so a walkable roof/terrace and any future elevated
+    // floor stay in open air above the walls instead of inside one tall box.
+    const cameraBox = this.makeCameraBox(footprint, def.wallHeight);
+    const cameraOccluders: Aabb3D[] = [
+      cameraBox,
+      ...this.makeRoofCameraBoxes(def, def.wallHeight, totalHeight),
+    ];
 
     return {
       id: def.id,
       group,
       footprint,
       cameraBox,
+      cameraOccluders,
       height: totalHeight,
       meshCount: group.children.length,
     };
@@ -219,6 +231,105 @@ export class BuildingFactory {
   private makeCameraBox(footprint: Rect, height: number): Aabb3D {
     const { minX, maxX, minZ, maxZ } = footprint;
     return { minX, maxX, minZ, maxZ, minY: 0, maxY: height };
+  }
+
+  /** Occluders for the roof solids that sit above the structural walls. */
+  private makeRoofCameraBoxes(def: BuildingDefinition, wallHeight: number, totalHeight: number): Aabb3D[] {
+    const boxes: Aabb3D[] = [];
+    if (def.roofType !== 'flat') {
+      // Sloped roofs fill the volume above the walls up to the ridge.
+      const footprint = footprintFor(def.center, def.width, def.depth, def.facing);
+      boxes.push({ ...footprint, minY: wallHeight, maxY: totalHeight });
+      return boxes;
+    }
+
+    // Flat roof: only the parapet ring and the actual rooftop fixtures are solid;
+    // the air above the deck stays free for the camera and elevated players.
+    const roofBase = wallHeight + 0.1;
+    const parapetTop = wallHeight + 0.58 + 0.08;
+    const t = 0.22;
+    const hw = def.width / 2;
+    const hd = def.depth / 2;
+    boxes.push(this.localBoxToWorldAabb(def, 0, hd - t / 2, hw, t / 2, wallHeight, parapetTop));
+    boxes.push(this.localBoxToWorldAabb(def, 0, -hd + t / 2, hw, t / 2, wallHeight, parapetTop));
+    boxes.push(this.localBoxToWorldAabb(def, hw - t / 2, 0, t / 2, hd - t, wallHeight, parapetTop));
+    boxes.push(this.localBoxToWorldAabb(def, -hw + t / 2, 0, t / 2, hd - t, wallHeight, parapetTop));
+
+    // Fixtures modelled by addRoof(): keep these sizes in sync with
+    // addWaterTank / addRooftopRoom / addSolarPanel.
+    if (def.waterTank) {
+      boxes.push(
+        this.localBoxToWorldAabb(
+          def,
+          def.width * 0.28,
+          -def.depth * 0.22,
+          0.85,
+          0.85,
+          roofBase,
+          roofBase + 1.78,
+        ),
+      );
+    }
+    if (def.rooftopRoom) {
+      boxes.push(
+        this.localBoxToWorldAabb(
+          def,
+          -def.width * 0.24,
+          -def.depth * 0.18,
+          1.35 + 0.12,
+          1.1 + 0.12,
+          roofBase,
+          roofBase + 2.15 + 0.12,
+        ),
+      );
+    }
+    if (def.kind === 'apartment' || def.kind === 'mixed-use') {
+      boxes.push(
+        this.localBoxToWorldAabb(
+          def,
+          def.width * 0.26,
+          def.depth * 0.2,
+          1.3,
+          0.85,
+          roofBase,
+          roofBase + 0.85,
+        ),
+      );
+    }
+    return boxes;
+  }
+
+  /** Axis-aligned world box for a local building-space box (rotated by facing). */
+  private localBoxToWorldAabb(
+    def: BuildingDefinition,
+    localX: number,
+    localZ: number,
+    halfWidth: number,
+    halfDepth: number,
+    minY: number,
+    maxY: number,
+  ): Aabb3D {
+    const yaw = facingToYaw(def.facing);
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    let minX = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let minZ = Number.POSITIVE_INFINITY;
+    let maxZ = Number.NEGATIVE_INFINITY;
+    for (const sx of [-1, 1] as const) {
+      for (const sz of [-1, 1] as const) {
+        const lx = localX + sx * halfWidth;
+        const lz = localZ + sz * halfDepth;
+        // Same transform as group.rotation.y = facingToYaw(def.facing).
+        const wx = def.center.x + lx * cos + lz * sin;
+        const wz = def.center.z - lx * sin + lz * cos;
+        minX = Math.min(minX, wx);
+        maxX = Math.max(maxX, wx);
+        minZ = Math.min(minZ, wz);
+        maxZ = Math.max(maxZ, wz);
+      }
+    }
+    return { minX, maxX, minY, maxY, minZ, maxZ };
   }
 
   private addShell(c: BuildContext): void {

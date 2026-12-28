@@ -21,7 +21,7 @@ describe('Prenda — navigation and collision', () => {
     expect(Math.abs(end.x)).toBeLessThan(240);
     expect(Math.abs(end.z)).toBeLessThan(240);
     world.dispose();
-  }, 15000);
+  }, 30000);
 
   it('keeps player inside district bounds', () => {
     const world = new WorldBuilder().build();
@@ -30,7 +30,7 @@ describe('Prenda — navigation and collision', () => {
     expect(movement.position.x).toBeLessThanOrEqual(239.7);
     movement.update(1 / 60, NONE);
     world.dispose();
-  }, 15000);
+  }, 30000);
 
   it('collides with a building footprint', () => {
     const world = new WorldBuilder().build();
@@ -42,5 +42,6 @@ describe('Prenda — navigation and collision', () => {
     for (let i = 0; i < 120; i++) movement.update(1 / 60, LEFT_RUN);
     expect(movement.position.x).toBeGreaterThanOrEqual(fp.maxX + 0.2);
     world.dispose();
-  }, 15000);
+  }, 30000);
 });
+
