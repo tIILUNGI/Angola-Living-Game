@@ -137,6 +137,13 @@ export class NPCController {
         this.socialPartnerId = null;
         this.chooseNextState(ctx);
       }
+    } else if (state === 'queueing' || state === 'shopping') {
+      this.movement.horizontalSpeed = 0;
+      this.movement.clearPath();
+      this.movement.snapGround();
+      if (this.stateMachine.getStateTime() >= this.stateDuration) {
+        this.chooseNextState(ctx);
+      }
     } else if (state === 'walking' || state === 'wandering') {
       const speed = (this.def.speedMps ?? ctx.config.walkSpeed) * (far ? 0.9 : 1);
       let arrived = false;
@@ -192,6 +199,61 @@ export class NPCController {
     this.socialPartnerId = partnerId;
     this.stateDuration = Math.max(1.5, durationSeconds);
     this.stateMachine.transition('talking');
+    return true;
+  }
+
+  public getRole(): string {
+    return this.def.role ?? 'resident';
+  }
+
+  public getPersonality() {
+    return {
+      sociability: this.def.personality?.sociability ?? 0.5,
+      movement: this.def.personality?.movement ?? 0.6,
+      talkativeness: this.def.personality?.talkativeness ?? 0.5,
+      sitsOften: this.def.personality?.sitsOften ?? 0.2,
+      commerceInterest: this.def.personality?.commerceInterest ?? (this.getRole() === 'customer' ? 0.8 : 0.25),
+      preferredZones: this.def.personality?.preferredZones ?? [],
+    };
+  }
+
+  public canDoCommerce(): boolean {
+    const s = this.stateMachine.getState();
+    return this.active && !this.reservedSeatId && !this.socialPartnerId && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
+  }
+
+  public beginQueueing(durationSeconds: number, faceX: number, faceZ: number): boolean {
+    if (!this.canDoCommerce()) return false;
+    this.movement.clearPath();
+    this.movement.horizontalSpeed = 0;
+    const dx = faceX - this.movement.x;
+    const dz = faceZ - this.movement.z;
+    if (Math.hypot(dx, dz) > 0.01) this.movement.facingYaw = Math.atan2(dx, dz);
+    this.stateDuration = Math.max(1, durationSeconds);
+    this.stateMachine.transition('queueing');
+    return true;
+  }
+
+  public beginShopping(durationSeconds: number, faceX: number, faceZ: number): boolean {
+    const s = this.stateMachine.getState();
+    if (this.active === false || this.reservedSeatId || this.socialPartnerId) return false;
+    if (!(s === 'queueing' || s === 'waiting' || s === 'observing' || s === 'idle' || s === 'wandering')) return false;
+    this.movement.clearPath();
+    this.movement.horizontalSpeed = 0;
+    const dx = faceX - this.movement.x;
+    const dz = faceZ - this.movement.z;
+    if (Math.hypot(dx, dz) > 0.01) this.movement.facingYaw = Math.atan2(dx, dz);
+    this.stateDuration = Math.max(1, durationSeconds);
+    this.stateMachine.transition('shopping');
+    return true;
+  }
+
+  public goToPoint(grid: NavigationGrid, target: { x: number; z: number }): boolean {
+    if (!this.canDoCommerce() && this.stateMachine.getState() !== 'wandering') return false;
+    const ok = this.movement.setPathTo(grid, target);
+    if (!ok) return false;
+    this.stateMachine.transition('wandering');
+    this.stateDuration = 999;
     return true;
   }
 

@@ -514,7 +514,7 @@ export class Game {
     }
     const pos = this.player.movement.position;
     const inside = this.interiorController.isInside();
-    this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, { paused: inside });
+    this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, { paused: inside, timeOfDay: this.sceneManager.lighting.getTimeOfDay() });
 
     // Interior exit/furniture prompts vs. world prompts and navigation.
     if (inside) {

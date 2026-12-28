@@ -6,13 +6,15 @@ export interface NPCStateTransition {
 }
 
 const ALLOWED: Readonly<Record<NPCBehaviorState, readonly NPCBehaviorState[]>> = {
-  idle: ['wandering', 'walking', 'waiting', 'observing', 'sitting', 'talking'],
-  walking: ['idle', 'waiting', 'observing', 'sitting', 'wandering', 'talking'],
-  waiting: ['idle', 'wandering', 'walking', 'observing', 'sitting', 'talking'],
+  idle: ['wandering', 'walking', 'waiting', 'observing', 'sitting', 'talking', 'queueing', 'shopping'],
+  walking: ['idle', 'waiting', 'observing', 'sitting', 'wandering', 'talking', 'queueing', 'shopping'],
+  waiting: ['idle', 'wandering', 'walking', 'observing', 'sitting', 'talking', 'queueing', 'shopping'],
   sitting: ['idle', 'waiting', 'observing', 'wandering', 'talking'],
-  observing: ['idle', 'waiting', 'wandering', 'walking', 'sitting', 'talking'],
-  wandering: ['idle', 'waiting', 'observing', 'walking', 'sitting', 'talking'],
+  observing: ['idle', 'waiting', 'wandering', 'walking', 'sitting', 'talking', 'queueing', 'shopping'],
+  wandering: ['idle', 'waiting', 'observing', 'walking', 'sitting', 'talking', 'queueing', 'shopping'],
   talking: ['idle', 'waiting', 'observing', 'wandering', 'sitting'],
+  queueing: ['waiting', 'shopping', 'idle', 'wandering', 'observing', 'talking'],
+  shopping: ['idle', 'wandering', 'waiting', 'observing', 'talking'],
 };
 
 export class NPCStateMachine {
@@ -87,6 +89,14 @@ export function pickNextNpcState(
     case 'talking':
       if (r < 0.45) return 'wandering';
       if (r < 0.7) return 'idle';
+      return 'observing';
+    case 'queueing':
+      if (r < 0.6) return 'shopping';
+      if (r < 0.85) return 'waiting';
+      return 'wandering';
+    case 'shopping':
+      if (r < 0.5) return 'wandering';
+      if (r < 0.75) return 'idle';
       return 'observing';
     default:
       return 'idle';

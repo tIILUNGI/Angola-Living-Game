@@ -1,9 +1,18 @@
-﻿export type NPCBehaviorState = 'idle' | 'walking' | 'waiting' | 'observing' | 'wandering' | 'sitting' | 'talking';
+﻿export type NPCBehaviorState = 'idle' | 'walking' | 'waiting' | 'observing' | 'wandering' | 'sitting' | 'talking' | 'queueing' | 'shopping';
 
 export type NPCSocialKind = 'chat' | 'greet' | 'queue' | 'vendor';
 
 export type NPCRole = 'resident' | 'vendor' | 'customer' | 'student' | 'worker' | 'elder' | 'visitor';
 export type NPCAgeGroup = 'young' | 'adult' | 'elder';
+
+export interface NPCPersonality {
+  readonly sociability: number; // 0-1
+  readonly movement: number;    // 0-1
+  readonly talkativeness: number; // 0-1
+  readonly sitsOften: number;   // 0-1
+  readonly commerceInterest: number; // 0-1
+  readonly preferredZones?: readonly string[];
+}
 
 export interface NPCVec3 {
   readonly x: number;
@@ -42,4 +51,5 @@ export interface NPCDefinition {
   readonly speedMps?: number;
   readonly role?: NPCRole;
   readonly ageGroup?: NPCAgeGroup;
+  readonly personality?: NPCPersonality;
 }

@@ -60,7 +60,7 @@ describe('NPCStateMachine', () => {
   });
 
   it('pickNextNpcState returns known states and favors roaming', () => {
-    const states = ['idle', 'walking', 'waiting', 'observing', 'wandering', 'sitting', 'talking'] as const;
+    const states = ['idle', 'walking', 'waiting', 'observing', 'wandering', 'sitting', 'talking', 'queueing', 'shopping'] as const;
     for (const s of states) {
       for (let i = 0; i < 10; i += 1) {
         const next = pickNextNpcState(s, () => i / 10);

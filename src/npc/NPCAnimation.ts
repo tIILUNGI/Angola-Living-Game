@@ -86,6 +86,28 @@ export class NPCAnimation {
       return;
     }
 
+    if (metrics.state === 'queueing') {
+      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.25) * 0.12;
+      this.rig.torso.rotation.x = 0.01 + breathe * 0.15;
+      this.rig.armL.rotation.x = -0.12;
+      this.rig.armR.rotation.x = -0.12;
+      this.rig.forearmL.rotation.x = -0.28;
+      this.rig.forearmR.rotation.x = -0.28;
+      return;
+    }
+
+    if (metrics.state === 'shopping') {
+      const pick = Math.sin(this.gesturePhase * 1.8);
+      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.4) * 0.18;
+      this.rig.head.rotation.x = 0.08;
+      this.rig.torso.rotation.x = 0.04;
+      this.rig.armR.rotation.x = -0.55 + pick * 0.1;
+      this.rig.forearmR.rotation.x = -0.75;
+      this.rig.armL.rotation.x = -0.2;
+      this.rig.forearmL.rotation.x = -0.35;
+      return;
+    }
+
     // Walk / idle locomotion
     this.rig.legL.rotation.x = swing;
     this.rig.legR.rotation.x = -swing;
