@@ -203,10 +203,13 @@ export class NPCController {
     }
 
     this.syncTransform();
-    this.animation.update(Math.min(dt, 0.05), {
-      horizontalSpeed: this.movement.horizontalSpeed,
-      state: this.stateMachine.getState(),
-    });
+    // LOD: far NPCs animate at lower rate
+    if (!far || this.farAccumulator === 0) {
+      this.animation.update(Math.min(dt, 0.05), {
+        horizontalSpeed: this.movement.horizontalSpeed,
+        state: this.stateMachine.getState(),
+      });
+    }
   }
 
   public canSocialize(): boolean {

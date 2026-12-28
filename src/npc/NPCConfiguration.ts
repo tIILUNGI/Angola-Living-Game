@@ -5,6 +5,8 @@ export interface NPCConfiguration {
   readonly maxActive: number;
   /** Full simulation distance from player (metres). */
   readonly activeRadius: number;
+  /** Medium LOD distance (reduced animation/decision rate). */
+  readonly midRadius: number;
   /** Beyond this distance NPCs are paused/hidden. */
   readonly sleepRadius: number;
   /** Distance at which NPCs still get cheap updates (facing/idle timer tick). */
@@ -26,10 +28,10 @@ export interface NPCConfiguration {
   readonly separationRadius: number;
 }
 
-export const NPC_DENSITY_PRESETS: Record<NPCDensityProfile, Pick<NPCConfiguration, 'density' | 'maxActive' | 'activeRadius' | 'sleepRadius' | 'idleRadius' | 'farUpdateInterval'>> = {
-  low: { density: 'low', maxActive: 12, activeRadius: 80, sleepRadius: 145, idleRadius: 50, farUpdateInterval: 0.3 },
-  medium: { density: 'medium', maxActive: 20, activeRadius: 90, sleepRadius: 160, idleRadius: 60, farUpdateInterval: 0.25 },
-  high: { density: 'high', maxActive: 28, activeRadius: 100, sleepRadius: 170, idleRadius: 70, farUpdateInterval: 0.2 },
+export const NPC_DENSITY_PRESETS: Record<NPCDensityProfile, Pick<NPCConfiguration, 'density' | 'maxActive' | 'activeRadius' | 'midRadius' | 'sleepRadius' | 'idleRadius' | 'farUpdateInterval'>> = {
+  low: { density: 'low', maxActive: 12, activeRadius: 55, midRadius: 90, sleepRadius: 145, idleRadius: 50, farUpdateInterval: 0.35 },
+  medium: { density: 'medium', maxActive: 20, activeRadius: 60, midRadius: 100, sleepRadius: 160, idleRadius: 60, farUpdateInterval: 0.3 },
+  high: { density: 'high', maxActive: 28, activeRadius: 65, midRadius: 110, sleepRadius: 175, idleRadius: 70, farUpdateInterval: 0.25 },
 };
 
 export function resolveNPCConfiguration(profile: NPCDensityProfile = 'medium', overrides: Partial<NPCConfiguration> = {}): NPCConfiguration {

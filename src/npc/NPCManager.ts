@@ -27,6 +27,9 @@ export interface NPCDebugState {
   readonly active: number;
   readonly sleeping: number;
   readonly states: Record<string, number>;
+  readonly mid?: number;
+  readonly groups?: number;
+  readonly queued?: number;
 }
 
 function mulberry32(seed: number): () => number {
@@ -401,20 +404,24 @@ export class NPCManager {
     const states: Record<string, number> = {};
     let active = 0;
     let sleeping = 0;
+    let mid = 0;
     const sleepSq = this.config.sleepRadius * this.config.sleepRadius;
+    const activeSq = this.config.activeRadius * this.config.activeRadius;
     for (const npc of this.registry.list()) {
       const st = npc.getState();
       states[st] = (states[st] ?? 0) + 1;
       if (playerPosition) {
         const dx = npc.getPosition().x - playerPosition.x;
         const dz = npc.getPosition().z - playerPosition.z;
-        if (dx * dx + dz * dz > sleepSq) sleeping += 1;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > sleepSq) sleeping += 1;
+        else if (d2 > activeSq) { mid += 1; active += 1; }
         else active += 1;
       } else {
         active += 1;
       }
     }
-    return { total: this.registry.size(), active, sleeping, states };
+    return { total: this.registry.size(), active, sleeping, states, mid, groups: new Set(this.registry.list().map(n=>n.getGroupId()).filter(Boolean)).size, queued: this.registry.list().filter(n=>n.isInQueue()).length } as NPCDebugState;
   }
 
   public dispose(): void {
