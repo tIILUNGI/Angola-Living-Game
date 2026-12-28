@@ -1,6 +1,7 @@
 ﻿import {
   BoxGeometry,
   CapsuleGeometry,
+  CylinderGeometry,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -13,26 +14,42 @@ export interface NPCSharedResources {
   readonly geometries: {
     readonly torso: CapsuleGeometry;
     readonly hips: BoxGeometry;
+    readonly neck: CylinderGeometry;
     readonly head: SphereGeometry;
-    readonly hair: SphereGeometry;
-    readonly arm: BoxGeometry;
+    readonly hairCap: SphereGeometry;
+    readonly hairAfro: SphereGeometry;
+    readonly cap: CylinderGeometry;
+    readonly upperArm: CapsuleGeometry;
+    readonly lowerArm: CapsuleGeometry;
     readonly hand: BoxGeometry;
-    readonly leg: BoxGeometry;
+    readonly upperLeg: CapsuleGeometry;
+    readonly lowerLeg: CapsuleGeometry;
     readonly foot: BoxGeometry;
+    readonly shoulder: BoxGeometry;
+    readonly bag: BoxGeometry;
+    readonly apron: BoxGeometry;
   };
   dispose(): void;
 }
 
 export function createNPCSharedResources(): NPCSharedResources {
   const geometries = {
-    torso: new CapsuleGeometry(0.2, 0.42, 4, 8),
-    hips: new BoxGeometry(0.32, 0.18, 0.2),
-    head: new SphereGeometry(0.18, 10, 10),
-    hair: new SphereGeometry(0.185, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    arm: new BoxGeometry(0.11, 0.56, 0.11),
-    hand: new BoxGeometry(0.09, 0.1, 0.09),
-    leg: new BoxGeometry(0.13, 0.72, 0.14),
-    foot: new BoxGeometry(0.12, 0.08, 0.22),
+    torso: new CapsuleGeometry(0.19, 0.34, 4, 8),
+    hips: new BoxGeometry(0.32, 0.16, 0.2),
+    neck: new CylinderGeometry(0.055, 0.07, 0.1, 8),
+    head: new SphereGeometry(0.17, 12, 10),
+    hairCap: new SphereGeometry(0.176, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    hairAfro: new SphereGeometry(0.2, 10, 10),
+    cap: new CylinderGeometry(0.19, 0.19, 0.06, 10),
+    upperArm: new CapsuleGeometry(0.055, 0.22, 3, 6),
+    lowerArm: new CapsuleGeometry(0.048, 0.2, 3, 6),
+    hand: new BoxGeometry(0.075, 0.09, 0.07),
+    upperLeg: new CapsuleGeometry(0.075, 0.28, 3, 6),
+    lowerLeg: new CapsuleGeometry(0.062, 0.28, 3, 6),
+    foot: new BoxGeometry(0.11, 0.07, 0.24),
+    shoulder: new BoxGeometry(0.12, 0.08, 0.12),
+    bag: new BoxGeometry(0.16, 0.2, 0.08),
+    apron: new BoxGeometry(0.26, 0.34, 0.03),
   };
   return {
     geometries,
@@ -42,12 +59,12 @@ export function createNPCSharedResources(): NPCSharedResources {
   };
 }
 
-function mat(color: number): MeshStandardMaterial {
-  return new MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.06 });
+function mat(color: number, roughness = 0.82): MeshStandardMaterial {
+  return new MeshStandardMaterial({ color, roughness, metalness: 0.05 });
 }
 
 /**
- * Lightweight procedural NPC rig. Visual only.
+ * Procedural NPC rig. Visual only.
  * Feet are at local y=0 in the character group; object3D is placed at ground level.
  */
 export class NPCRig {
@@ -60,6 +77,10 @@ export class NPCRig {
   public readonly armR: Group;
   public readonly legL: Group;
   public readonly legR: Group;
+  public readonly forearmL: Group;
+  public readonly forearmR: Group;
+  public readonly shinL: Group;
+  public readonly shinR: Group;
 
   private readonly ownedMaterials: Material[] = [];
   private heightAboveGround = 0;
@@ -72,12 +93,13 @@ export class NPCRig {
     this.character.name = 'npc-character';
     this.object3D.add(this.character);
 
-    const skin = mat(appearance.skinColor);
+    const skin = mat(appearance.skinColor, 0.72);
     const shirt = mat(appearance.shirtColor);
     const pants = mat(appearance.pantsColor);
-    const shoes = mat(appearance.shoesColor);
-    const hair = mat(appearance.hairColor);
-    this.ownedMaterials.push(skin, shirt, pants, shoes, hair);
+    const shoes = mat(appearance.shoesColor, 0.9);
+    const hair = mat(appearance.hairColor, 0.95);
+    const accent = mat(appearance.accentColor ?? appearance.shirtColor, 0.85);
+    this.ownedMaterials.push(skin, shirt, pants, shoes, hair, accent);
 
     const geo = shared.geometries;
     const add = (g: Group, geometry: BufferGeometry, material: Material, x: number, y: number, z: number, name: string): Mesh => {
@@ -90,45 +112,86 @@ export class NPCRig {
       return m;
     };
 
-    // Legs (pivot at hip)
+    // Legs
     this.legL = new Group();
-    this.legL.position.set(-0.1, 0.78, 0);
-    add(this.legL, geo.leg, pants, 0, -0.36, 0, 'npc-leg-l');
-    add(this.legL, geo.foot, shoes, 0, -0.74, 0.04, 'npc-foot-l');
+    this.legL.position.set(-0.1, 0.9, 0);
+    add(this.legL, geo.upperLeg, pants, 0, -0.18, 0, 'npc-upper-leg-l');
+    this.shinL = new Group();
+    this.shinL.position.set(0, -0.38, 0);
+    add(this.shinL, geo.lowerLeg, pants, 0, -0.18, 0, 'npc-lower-leg-l');
+    add(this.shinL, geo.foot, shoes, 0, -0.36, 0.05, 'npc-foot-l');
+    this.legL.add(this.shinL);
     this.character.add(this.legL);
 
     this.legR = new Group();
-    this.legR.position.set(0.1, 0.78, 0);
-    add(this.legR, geo.leg, pants, 0, -0.36, 0, 'npc-leg-r');
-    add(this.legR, geo.foot, shoes, 0, -0.74, 0.04, 'npc-foot-r');
+    this.legR.position.set(0.1, 0.9, 0);
+    add(this.legR, geo.upperLeg, pants, 0, -0.18, 0, 'npc-upper-leg-r');
+    this.shinR = new Group();
+    this.shinR.position.set(0, -0.38, 0);
+    add(this.shinR, geo.lowerLeg, pants, 0, -0.18, 0, 'npc-lower-leg-r');
+    add(this.shinR, geo.foot, shoes, 0, -0.36, 0.05, 'npc-foot-r');
+    this.legR.add(this.shinR);
     this.character.add(this.legR);
 
     this.hips = new Group();
-    this.hips.position.set(0, 0.82, 0);
-    add(this.hips, geo.hips, pants, 0, 0, 0, 'npc-hips');
+    this.hips.position.set(0, 0.9, 0);
+    add(this.hips, geo.hips, pants, 0, 0.02, 0, 'npc-hips');
     this.character.add(this.hips);
 
     this.torso = new Group();
-    this.torso.position.set(0, 1.12, 0);
+    this.torso.position.set(0, 1.18, 0);
     add(this.torso, geo.torso, shirt, 0, 0, 0, 'npc-torso');
+    add(this.torso, geo.shoulder, shirt, -0.2, 0.16, 0, 'npc-shoulder-l');
+    add(this.torso, geo.shoulder, shirt, 0.2, 0.16, 0, 'npc-shoulder-r');
     this.character.add(this.torso);
 
+    // Arms
     this.armL = new Group();
     this.armL.position.set(-0.28, 1.34, 0);
-    add(this.armL, geo.arm, shirt, 0, -0.26, 0, 'npc-arm-l');
-    add(this.armL, geo.hand, skin, 0, -0.58, 0, 'npc-hand-l');
+    add(this.armL, geo.upperArm, shirt, 0, -0.14, 0, 'npc-upper-arm-l');
+    this.forearmL = new Group();
+    this.forearmL.position.set(0, -0.3, 0);
+    add(this.forearmL, geo.lowerArm, skin, 0, -0.13, 0, 'npc-lower-arm-l');
+    add(this.forearmL, geo.hand, skin, 0, -0.28, 0.01, 'npc-hand-l');
+    this.armL.add(this.forearmL);
     this.character.add(this.armL);
 
     this.armR = new Group();
     this.armR.position.set(0.28, 1.34, 0);
-    add(this.armR, geo.arm, shirt, 0, -0.26, 0, 'npc-arm-r');
-    add(this.armR, geo.hand, skin, 0, -0.58, 0, 'npc-hand-r');
+    add(this.armR, geo.upperArm, shirt, 0, -0.14, 0, 'npc-upper-arm-r');
+    this.forearmR = new Group();
+    this.forearmR.position.set(0, -0.3, 0);
+    add(this.forearmR, geo.lowerArm, skin, 0, -0.13, 0, 'npc-lower-arm-r');
+    add(this.forearmR, geo.hand, skin, 0, -0.28, 0.01, 'npc-hand-r');
+    this.armR.add(this.forearmR);
     this.character.add(this.armR);
 
+    // Head
     this.head = new Group();
-    this.head.position.set(0, 1.55, 0);
-    add(this.head, geo.head, skin, 0, 0, 0, 'npc-head');
-    add(this.head, geo.hair, hair, 0, 0.04, -0.01, 'npc-hair');
+    this.head.position.set(0, 1.52, 0);
+    add(this.head, geo.neck, skin, 0, -0.08, 0, 'npc-neck');
+    add(this.head, geo.head, skin, 0, 0.12, 0, 'npc-head');
+    const hairStyle = appearance.hairStyle ?? 'short';
+    if (hairStyle === 'afro') {
+      add(this.head, geo.hairAfro, hair, 0, 0.16, -0.01, 'npc-hair');
+    } else if (hairStyle === 'buzz') {
+      const buzz = add(this.head, geo.hairCap, hair, 0, 0.16, -0.01, 'npc-hair');
+      buzz.scale.set(0.96, 0.55, 0.96);
+    } else {
+      add(this.head, geo.hairCap, hair, 0, 0.16, -0.01, 'npc-hair');
+    }
+    if (hairStyle === 'cap' || appearance.accessory === 'cap') {
+      const cap = add(this.head, geo.cap, accent, 0, 0.24, 0.01, 'npc-cap');
+      cap.scale.set(1, 1, 1.05);
+    }
+
+    // Accessory
+    if (appearance.accessory === 'bag') {
+      add(this.torso, geo.bag, accent, -0.24, -0.08, -0.12, 'npc-bag');
+    } else if (appearance.accessory === 'apron') {
+      add(this.torso, geo.apron, accent, 0, -0.08, 0.13, 'npc-apron');
+    }
+
     this.character.add(this.head);
   }
 

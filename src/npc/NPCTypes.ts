@@ -1,5 +1,8 @@
 ﻿export type NPCBehaviorState = 'idle' | 'walking' | 'waiting' | 'observing' | 'wandering' | 'sitting';
 
+export type NPCRole = 'resident' | 'vendor' | 'customer' | 'student' | 'worker' | 'elder' | 'visitor';
+export type NPCAgeGroup = 'young' | 'adult' | 'elder';
+
 export interface NPCVec3 {
   readonly x: number;
   readonly y: number;
@@ -24,6 +27,9 @@ export interface NPCAppearance {
   readonly pantsColor: number;
   readonly shoesColor: number;
   readonly hairColor: number;
+  readonly accentColor?: number;
+  readonly hairStyle?: 'short' | 'buzz' | 'afro' | 'cap';
+  readonly accessory?: 'none' | 'bag' | 'cap' | 'apron';
 }
 
 export interface NPCDefinition {
@@ -32,4 +38,6 @@ export interface NPCDefinition {
   readonly spawn: NPCSpawnPoint;
   readonly appearance: NPCAppearance;
   readonly speedMps?: number;
+  readonly role?: NPCRole;
+  readonly ageGroup?: NPCAgeGroup;
 }
