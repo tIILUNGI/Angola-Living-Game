@@ -71,6 +71,8 @@ export class NPCManager {
   private disposed = false;
   private socialCooldown = 2;
   private readonly queues: NPCQueueSystem;
+  private groupCooldown = 6;
+  private groupSeq = 0;
 
   public constructor(options: NPCManagerOptions) {
     const density = options.density ?? options.config?.density ?? DEFAULT_NPC_CONFIGURATION.density;
@@ -133,6 +135,7 @@ export class NPCManager {
       const p = n.getPosition();
       return { id: n.id, x: p.x, z: p.z };
     });
+    const byId = new Map(list.map((n) => [n.id, n] as const));
     const ctx = {
       grid: this.grid,
       world: this.world,
@@ -142,12 +145,14 @@ export class NPCManager {
       rand: this.rand,
       playerPosition,
       neighbors,
+      getNpcById: (id: string) => byId.get(id),
     } as const;
     for (const npc of list) {
       npc.update(dt, ctx);
     }
     this.updateSocial(dt, list);
     this.updateQueues(dt, list);
+    this.updateGroups(dt, list);
     this.updateCommerce(dt, list, options?.timeOfDay ?? 'morning');
   }
 
@@ -222,6 +227,87 @@ export class NPCManager {
   }
 
   private commerceCooldown = 4;
+  private updateGroups(dt: number, list: readonly NPCController[]): void {
+    this.groupCooldown -= dt;
+
+    // Dissolve invalid groups
+    const byId = new Map(list.map((n) => [n.id, n] as const));
+    const groups = new Map<string, NPCController[]>();
+    for (const n of list) {
+      const gid = n.getGroupId();
+      if (!gid) continue;
+      const arr = groups.get(gid) ?? [];
+      arr.push(n);
+      groups.set(gid, arr);
+    }
+    for (const [gid, members] of groups) {
+      const leader = members.find((m) => m.isGroupLeader()) ?? (members[0] ? byId.get(members[0].getGroupLeaderId() ?? '') : undefined);
+      let dissolve = false;
+      if (!leader || !leader.isActive()) dissolve = true;
+      if (leader && (leader.isInQueue() || leader.getState() === 'talking' || leader.getState() === 'sitting')) dissolve = true;
+      if (leader && !leader.isInQueue() && !leader.isGroupFollower()) {
+        const rem = leader.getGroupTimeRemaining(dt); // decrement once per group via leader
+        if (rem <= 0) dissolve = true;
+        if (leader.getState() !== 'walking' && leader.getState() !== 'wandering') dissolve = true;
+      }
+      // follower too far / invalid
+      if (!dissolve && leader) {
+        for (const m of members) {
+          if (m.id === leader.id) continue;
+          const d = Math.hypot(m.getPosition().x - leader.getPosition().x, m.getPosition().z - leader.getPosition().z);
+          if (d > 8) { dissolve = true; break; }
+          if (!m.isActive() || m.isInQueue()) { dissolve = true; break; }
+        }
+      }
+      if (dissolve) {
+        for (const m of members) m.clearGroup();
+        groups.delete(gid);
+      }
+    }
+
+    if (this.groupCooldown > 0) return;
+    this.groupCooldown = 8 + this.rand() * 8;
+
+    const activeGroups = new Set(list.map((n) => n.getGroupId()).filter((x) => !!x));
+    if (activeGroups.size >= 2) return;
+
+    const candidates = list.filter((n) => n.canJoinGroup());
+    if (candidates.length < 2) return;
+
+    for (let i = 0; i < candidates.length; i += 1) {
+      const a = candidates[i];
+      if (!a.canJoinGroup()) continue;
+      for (let j = i + 1; j < candidates.length; j += 1) {
+        const b = candidates[j];
+        if (!b.canJoinGroup()) continue;
+        const pa = a.getPosition(); const pb = b.getPosition();
+        const dab = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+        if (dab < 1.5 || dab > 4.5) continue;
+        if (this.rand() > 0.35) continue;
+        let c = null;
+        for (let k = j + 1; k < candidates.length; k += 1) {
+          const cand = candidates[k];
+          if (!cand.canJoinGroup()) continue;
+          const pc = cand.getPosition();
+          const dac = Math.hypot(pa.x - pc.x, pa.z - pc.z);
+          if (dac < 5 && dac > 1.2) { c = cand; break; }
+        }
+        const leader = a;
+        const angle = this.rand() * Math.PI * 2;
+        const dist = 8 + this.rand() * 10;
+        const target = { x: leader.getPosition().x + Math.cos(angle) * dist, z: leader.getPosition().z + Math.sin(angle) * dist };
+        const ok = leader.goToPoint(this.grid, target);
+        if (!ok) continue;
+        const gid = 'grp-' + (++this.groupSeq);
+        const duration = 10 + this.rand() * 12;
+        leader.joinGroup(gid, leader.id, duration, 0, 0);
+        b.joinGroup(gid, leader.id, duration, -0.8, -1.1);
+        if (c) c.joinGroup(gid, leader.id, duration, 0.8, -1.2);
+        return;
+      }
+    }
+  }
+
   private updateCommerce(dt: number, list: readonly NPCController[], timeOfDay: 'morning' | 'afternoon' | 'dusk' | 'night'): void {
     this.commerceCooldown -= dt;
     if (this.commerceCooldown > 0) return;

@@ -17,6 +17,7 @@ export interface NPCControllerContext {
   readonly rand: () => number;
   readonly playerPosition: { readonly x: number; readonly z: number };
   readonly neighbors?: readonly { readonly x: number; readonly z: number; readonly id: string }[];
+  readonly getNpcById?: (id: string) => NPCController | undefined;
 }
 
 function dist2(ax: number, az: number, bx: number, bz: number): number {
@@ -49,6 +50,12 @@ export class NPCController {
   private queuePointId: string | null = null;
   private queueFaceX = 0;
   private queueFaceZ = 0;
+  private groupId: string | null = null;
+  private groupLeaderId: string | null = null;
+  private groupFollowOffsetX = 0;
+  private groupFollowOffsetZ = 0;
+  private groupUntil = 0;
+  private groupRepathCooldown = 0;
 
   public constructor(def: NPCDefinition, shared: NPCSharedResources, world: StaticCollisionWorld) {
     this.def = def;
@@ -150,26 +157,40 @@ export class NPCController {
         this.chooseNextState(ctx);
       }
     } else if (state === 'walking' || state === 'wandering') {
-      const speed = (this.def.speedMps ?? ctx.config.walkSpeed) * (far ? 0.9 : 1);
-      let arrived = false;
-      let remaining = clamp(dt, 0, 0.25);
-      while (remaining > 1e-4) {
-        const d = Math.min(0.05, remaining);
-        arrived = this.movement.update(d, speed, ctx.config.turnSpeed, ctx.config.arrivalDistance);
-        remaining -= d;
-        if (arrived) break;
+      let followerHolding = false;
+      if (this.isGroupFollower()) {
+        followerHolding = this.updateGroupFollow(ctx, dt);
       }
-      this.applySeparation(ctx);
-      this.trackStuck(dt);
-      if (arrived || this.stuckTime > 2.0) {
+      if (followerHolding) {
+        this.movement.horizontalSpeed = 0;
+        this.movement.snapGround();
         this.stuckTime = 0;
-        this.movement.clearPath();
-        if (this.queuePointId) {
-          this.faceToward(this.queueFaceX, this.queueFaceZ);
-          this.stateMachine.transition('queueing');
-          this.stateDuration = 999;
-        } else {
-          this.chooseNextState(ctx);
+      } else {
+        const speed = (this.def.speedMps ?? ctx.config.walkSpeed) * (far ? 0.88 : 1);
+        let arrived = false;
+        let remaining = clamp(dt, 0, 0.25);
+        while (remaining > 1e-4) {
+          const d = Math.min(0.05, remaining);
+          arrived = this.movement.update(d, speed, ctx.config.turnSpeed, ctx.config.arrivalDistance);
+          remaining -= d;
+          if (arrived) break;
+        }
+        this.applySeparation(ctx);
+        this.trackStuck(dt);
+        if (arrived || this.stuckTime > 2.0) {
+          this.stuckTime = 0;
+          this.movement.clearPath();
+          if (this.queuePointId) {
+            this.faceToward(this.queueFaceX, this.queueFaceZ);
+            this.stateMachine.transition('queueing');
+            this.stateDuration = 999;
+          } else if (this.isGroupFollower()) {
+            // keep following; manager may dissolve group
+            this.stateMachine.transition('wandering');
+            this.stateDuration = 999;
+          } else {
+            this.chooseNextState(ctx);
+          }
         }
       }
     } else {
@@ -230,7 +251,7 @@ export class NPCController {
 
   public canDoCommerce(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.reservedSeatId && !this.socialPartnerId && !this.queuePointId && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
+    return this.active && !this.reservedSeatId && !this.socialPartnerId && !this.queuePointId && !this.groupId && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
   }
 
   public beginQueueing(durationSeconds: number, faceX: number, faceZ: number): boolean {
@@ -270,6 +291,47 @@ export class NPCController {
 
   public getQueuePointId(): string | null { return this.queuePointId; }
   public isInQueue(): boolean { return this.queuePointId !== null; }
+
+  public getGroupId(): string | null { return this.groupId; }
+  public isGroupLeader(): boolean { return this.groupId !== null && this.groupLeaderId === this.id; }
+  public isGroupFollower(): boolean { return this.groupId !== null && this.groupLeaderId !== null && this.groupLeaderId !== this.id; }
+  public getGroupLeaderId(): string | null { return this.groupLeaderId; }
+
+  public canJoinGroup(): boolean {
+    const s = this.stateMachine.getState();
+    return this.active && !this.queuePointId && !this.reservedSeatId && !this.socialPartnerId && !this.groupId && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
+  }
+
+  public joinGroup(groupId: string, leaderId: string, durationSeconds: number, offsetX: number, offsetZ: number): void {
+    this.groupId = groupId;
+    this.groupLeaderId = leaderId;
+    this.groupFollowOffsetX = offsetX;
+    this.groupFollowOffsetZ = offsetZ;
+    this.groupUntil = Math.max(4, durationSeconds);
+    this.groupRepathCooldown = 0;
+    if (leaderId !== this.id) {
+      this.movement.clearPath();
+      this.stateMachine.transition('wandering');
+      this.stateDuration = 999;
+    }
+  }
+
+  public clearGroup(): void {
+    this.groupId = null;
+    this.groupLeaderId = null;
+    this.groupFollowOffsetX = 0;
+    this.groupFollowOffsetZ = 0;
+    this.groupUntil = 0;
+    this.groupRepathCooldown = 0;
+    if (this.stateMachine.getState() === 'wandering' && this.stateDuration > 900) {
+      this.stateDuration = 0.2;
+    }
+  }
+
+  public getGroupTimeRemaining(dt: number): number {
+    this.groupUntil -= dt;
+    return this.groupUntil;
+  }
 
   public assignQueueSlot(grid: NavigationGrid, pointId: string, slotX: number, slotZ: number, faceX: number, faceZ: number): boolean {
     this.queuePointId = pointId;
@@ -337,6 +399,40 @@ export class NPCController {
     const dx = faceX - this.movement.x;
     const dz = faceZ - this.movement.z;
     if (Math.hypot(dx, dz) > 0.01) this.movement.facingYaw = Math.atan2(dx, dz);
+  }
+
+  private updateGroupFollow(ctx: NPCControllerContext, dt: number): boolean {
+    if (!this.groupLeaderId || !ctx.getNpcById) return false;
+    const leader = ctx.getNpcById(this.groupLeaderId);
+    if (!leader || !leader.isActive()) {
+      this.clearGroup();
+      return false;
+    }
+    // offset relative to leader facing
+    const yaw = leader.movement.facingYaw;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const ox = this.groupFollowOffsetX * cos + this.groupFollowOffsetZ * sin;
+    const oz = -this.groupFollowOffsetX * sin + this.groupFollowOffsetZ * cos;
+    const tx = leader.movement.x + ox;
+    const tz = leader.movement.z + oz;
+    const dx = tx - this.movement.x;
+    const dz = tz - this.movement.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist < 0.75) {
+      this.movement.clearPath();
+      this.movement.horizontalSpeed = 0;
+      this.faceToward(leader.movement.x, leader.movement.z);
+      return true;
+    }
+
+    this.groupRepathCooldown -= dt;
+    if (this.groupRepathCooldown <= 0 || !this.movement.hasPath()) {
+      this.groupRepathCooldown = 0.8 + (this.id.charCodeAt(0) % 5) * 0.1;
+      this.movement.setPathTo(ctx.grid, { x: tx, z: tz });
+    }
+    return false;
   }
 
   private applySeparation(ctx: NPCControllerContext): void {
