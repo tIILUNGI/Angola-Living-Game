@@ -122,6 +122,11 @@ export class NPCManager {
   public update(dt: number, playerPosition: { x: number; z: number }, options?: { paused?: boolean }): void {
     if (this.disposed) return;
     if (options?.paused) return;
+    const list = this.registry.list();
+    const neighbors = list.map((n) => {
+      const p = n.getPosition();
+      return { id: n.id, x: p.x, z: p.z };
+    });
     const ctx = {
       grid: this.grid,
       world: this.world,
@@ -130,8 +135,9 @@ export class NPCManager {
       config: this.config,
       rand: this.rand,
       playerPosition,
+      neighbors,
     } as const;
-    for (const npc of this.registry.list()) {
+    for (const npc of list) {
       npc.update(dt, ctx);
     }
   }

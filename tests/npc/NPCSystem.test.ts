@@ -26,7 +26,7 @@ function def(id: string, x: number, z: number, overrides: Partial<NPCDefinition>
   return {
     id,
     name: id,
-    spawn: { id: `spawn-${id}`, name: 'test', x, z, facingYaw: 0, wanderRadius: 6 },
+    spawn: { id: `spawn-${id}`, name: 'test', x, z, facingYaw: 0, wanderRadius: 8 },
     appearance: { skinColor: 0x8a6248, shirtColor: 0x445566, pantsColor: 0x334455, shoesColor: 0x222222, hairColor: 0x111111 },
     ...overrides,
   };
@@ -59,7 +59,7 @@ describe('NPCStateMachine', () => {
     expect(sm.canTransition('wandering')).toBe(true);
   });
 
-  it('pickNextNpcState returns known states', () => {
+  it('pickNextNpcState returns known states and favors roaming', () => {
     const states = ['idle', 'walking', 'waiting', 'observing', 'wandering', 'sitting'] as const;
     for (const s of states) {
       for (let i = 0; i < 10; i += 1) {
@@ -67,6 +67,8 @@ describe('NPCStateMachine', () => {
         expect(states).toContain(next);
       }
     }
+    // idle should mostly pick wandering at low rand
+    expect(pickNextNpcState('idle', () => 0.1)).toBe('wandering');
   });
 });
 
@@ -124,7 +126,6 @@ describe('NPCMovement', () => {
     expect(ok).toBe(true);
     for (let i = 0; i < 800; i += 1) {
       m.update(1 / 30, 1.2, 8, 0.45);
-      // center must never penetrate the solid box (-2..2, -2..2)
       const insideSolid = m.x > -2.0 && m.x < 2.0 && m.z > -2.0 && m.z < 2.0;
       expect(insideSolid).toBe(false);
     }
@@ -195,6 +196,29 @@ describe('NPCManager', () => {
     const dbg = manager.getDebugState({ x: 5, z: 5 });
     expect(dbg.sleeping).toBeGreaterThanOrEqual(1);
 
+    manager.dispose();
+  });
+
+  it('keeps roaming after arrivals (changes position over time)', () => {
+    const { world, grid } = makeWorldAndGrid();
+    const manager = new NPCManager({
+      parent: new Group(),
+      world,
+      grid,
+      seatRegistry: new SeatRegistry(),
+      seats: [],
+      definitions: [def('roamer', -10, -10, { spawn: { id: 'r', name: 'Rua', x: -10, z: -10, wanderRadius: 8, facingYaw: 0 } })],
+      config: { maxActive: 10, activeRadius: 120, sleepRadius: 200 },
+    });
+    const npc = manager.registry.get('roamer')!;
+    const positions: string[] = [];
+    for (let i = 0; i < 240; i += 1) {
+      manager.update(0.25, { x: -10, z: -10 });
+      const p = npc.getPosition();
+      positions.push(`${p.x.toFixed(1)}:${p.z.toFixed(1)}`);
+    }
+    const unique = new Set(positions);
+    expect(unique.size).toBeGreaterThan(6);
     manager.dispose();
   });
 

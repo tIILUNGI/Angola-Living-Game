@@ -60,26 +60,28 @@ export function pickNextNpcState(
   const r = Math.min(0.999999, Math.max(0, rand()));
   switch (current) {
     case 'idle':
-      if (r < 0.55) return 'wandering';
-      if (r < 0.75) return 'observing';
-      if (r < 0.9) return 'waiting';
+      if (r < 0.72) return 'wandering';
+      if (r < 0.86) return 'observing';
+      if (r < 0.95) return 'waiting';
       return 'idle';
     case 'wandering':
     case 'walking':
-      if (r < 0.45) return 'waiting';
-      if (r < 0.75) return 'observing';
-      return 'idle';
+      // After arriving, usually pause briefly, then roam again soon.
+      if (r < 0.28) return 'waiting';
+      if (r < 0.52) return 'observing';
+      if (r < 0.72) return 'idle';
+      return 'wandering';
     case 'waiting':
-      if (r < 0.6) return 'wandering';
-      if (r < 0.85) return 'observing';
+      if (r < 0.78) return 'wandering';
+      if (r < 0.9) return 'observing';
       return 'idle';
     case 'observing':
-      if (r < 0.65) return 'wandering';
-      if (r < 0.85) return 'idle';
+      if (r < 0.8) return 'wandering';
+      if (r < 0.92) return 'idle';
       return 'waiting';
     case 'sitting':
-      if (r < 0.5) return 'idle';
-      if (r < 0.8) return 'observing';
+      if (r < 0.35) return 'idle';
+      if (r < 0.65) return 'observing';
       return 'wandering';
     default:
       return 'idle';

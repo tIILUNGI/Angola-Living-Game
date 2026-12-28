@@ -16,6 +16,7 @@ export interface NPCControllerContext {
   readonly config: NPCConfiguration;
   readonly rand: () => number;
   readonly playerPosition: { readonly x: number; readonly z: number };
+  readonly neighbors?: readonly { readonly x: number; readonly z: number; readonly id: string }[];
 }
 
 function dist2(ax: number, az: number, bx: number, bz: number): number {
@@ -56,8 +57,14 @@ export class NPCController {
     this.lastZ = this.movement.z;
     this.animation = new NPCAnimation(this.rig);
     this.stateMachine = new NPCStateMachine('idle');
-    this.stateDuration = 1 + Math.random() * 2;
+    this.stateDuration = 0.5 + ((Math.abs(this.hashId()) % 100) / 100) * 1.5;
     this.syncTransform();
+  }
+
+  private hashId(): number {
+    let h = 0;
+    for (let i = 0; i < this.def.id.length; i += 1) h = (h * 31 + this.def.id.charCodeAt(i)) | 0;
+    return h;
   }
 
   public get id(): string {
@@ -96,7 +103,8 @@ export class NPCController {
 
     if (pDistSq > sleepSq) {
       this.setActive(false);
-      // cheap paused simulation: do nothing (keeps state/time coherent enough)
+      // Keep timers progressing slowly so NPCs don't feel frozen on re-entry.
+      this.stateMachine.update(d);
       return;
     }
     this.setActive(true);
@@ -104,10 +112,8 @@ export class NPCController {
     const far = pDistSq > activeSq;
     if (far) {
       if (this.farAccumulator < ctx.config.farUpdateInterval) {
-        // still keep visual pose static; no movement/path updates
         return;
       }
-      // simulate in larger step
       const step = this.farAccumulator;
       this.farAccumulator = 0;
       this.step(step, ctx, true);
@@ -124,9 +130,17 @@ export class NPCController {
 
     if (state === 'walking' || state === 'wandering') {
       const speed = (this.def.speedMps ?? ctx.config.walkSpeed) * (far ? 0.9 : 1);
-      const arrived = this.movement.update(dt, speed, ctx.config.turnSpeed, ctx.config.arrivalDistance);
+      let arrived = false;
+      let remaining = clamp(dt, 0, 0.25);
+      while (remaining > 1e-4) {
+        const d = Math.min(0.05, remaining);
+        arrived = this.movement.update(d, speed, ctx.config.turnSpeed, ctx.config.arrivalDistance);
+        remaining -= d;
+        if (arrived) break;
+      }
+      this.applySeparation(ctx);
       this.trackStuck(dt);
-      if (arrived || this.stuckTime > 2.5) {
+      if (arrived || this.stuckTime > 2.0) {
         this.stuckTime = 0;
         this.movement.clearPath();
         this.chooseNextState(ctx);
@@ -140,10 +154,40 @@ export class NPCController {
     }
 
     this.syncTransform();
-    this.animation.update(far ? Math.min(dt, 0.05) : dt, {
+    this.animation.update(Math.min(dt, 0.05), {
       horizontalSpeed: this.movement.horizontalSpeed,
       state: this.stateMachine.getState(),
     });
+  }
+
+  private applySeparation(ctx: NPCControllerContext): void {
+    const neighbors = ctx.neighbors;
+    if (!neighbors || neighbors.length === 0) return;
+    const r = ctx.config.separationRadius;
+    const rSq = r * r;
+    let pushX = 0;
+    let pushZ = 0;
+    for (const other of neighbors) {
+      if (other.id === this.id) continue;
+      const dx = this.movement.x - other.x;
+      const dz = this.movement.z - other.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= 1e-6 || dSq > rSq) continue;
+      const d = Math.sqrt(dSq);
+      const push = (r - d) / r;
+      pushX += (dx / d) * push;
+      pushZ += (dz / d) * push;
+    }
+    const len = Math.hypot(pushX, pushZ);
+    if (len <= 1e-5) return;
+    this.movement.x += (pushX / len) * Math.min(0.03, len * 0.02);
+    this.movement.z += (pushZ / len) * Math.min(0.03, len * 0.02);
+    // Keep separation from pushing NPCs into static solids.
+    const pos = { x: this.movement.x, y: this.movement.y, z: this.movement.z };
+    ctx.world.resolve(pos, 0.32);
+    this.movement.x = pos.x;
+    this.movement.z = pos.z;
+    this.movement.snapGround();
   }
 
   private trackStuck(dt: number): void {
@@ -205,18 +249,36 @@ export class NPCController {
 
   private planWander(ctx: NPCControllerContext): boolean {
     const radius = Math.max(4, this.def.spawn.wanderRadius ?? ctx.config.wanderRadius);
-    for (let i = 0; i < 10; i += 1) {
+    // Bias from current position for continuous roaming, but keep inside home zone.
+    for (let i = 0; i < 12; i += 1) {
       const angle = ctx.rand() * Math.PI * 2;
-      const r = 2 + ctx.rand() * radius;
-      const tx = this.homeX + Math.cos(angle) * r;
-      const tz = this.homeZ + Math.sin(angle) * r;
+      const r = 1.8 + ctx.rand() * Math.min(radius, 10);
+      let tx = this.movement.x + Math.cos(angle) * r;
+      let tz = this.movement.z + Math.sin(angle) * r;
+      // Clamp to home zone
+      const dx = tx - this.homeX;
+      const dz = tz - this.homeZ;
+      const dHome = Math.hypot(dx, dz);
+      if (dHome > radius) {
+        const k = radius / dHome;
+        tx = this.homeX + dx * k;
+        tz = this.homeZ + dz * k;
+      }
       if (!ctx.grid.isWalkableWorld(tx, tz)) continue;
-      // avoid picking a point too close
-      if (Math.hypot(tx - this.movement.x, tz - this.movement.z) < 1.5) continue;
+      if (Math.hypot(tx - this.movement.x, tz - this.movement.z) < 1.4) continue;
       const ok = this.movement.setPathTo(ctx.grid, { x: tx, z: tz });
       if (ok) return true;
     }
-    // fallback: try going home
+    // fallback: try a point around home anchor
+    for (let i = 0; i < 8; i += 1) {
+      const angle = ctx.rand() * Math.PI * 2;
+      const r = 1.5 + ctx.rand() * radius;
+      const tx = this.homeX + Math.cos(angle) * r;
+      const tz = this.homeZ + Math.sin(angle) * r;
+      if (!ctx.grid.isWalkableWorld(tx, tz)) continue;
+      const ok = this.movement.setPathTo(ctx.grid, { x: tx, z: tz });
+      if (ok) return true;
+    }
     if (ctx.grid.isWalkableWorld(this.homeX, this.homeZ)) {
       return this.movement.setPathTo(ctx.grid, { x: this.homeX, z: this.homeZ });
     }

@@ -19,23 +19,26 @@
   readonly maxPathSearchRadius: number;
   /** How often far NPC logic is ticked (seconds). */
   readonly farUpdateInterval: number;
+  /** Soft separation radius between NPCs (metres). */
+  readonly separationRadius: number;
 }
 
 export const DEFAULT_NPC_CONFIGURATION: NPCConfiguration = {
-  maxActive: 10,
-  activeRadius: 75,
-  sleepRadius: 140,
-  idleRadius: 45,
-  walkSpeed: 1.15,
-  turnSpeed: 6,
-  arrivalDistance: 0.45,
-  minIdleSeconds: 1.5,
-  maxIdleSeconds: 4.5,
-  minWaitSeconds: 0.8,
-  maxWaitSeconds: 2.2,
-  minObserveSeconds: 1.2,
-  maxObserveSeconds: 3.8,
-  wanderRadius: 10,
-  maxPathSearchRadius: 18,
-  farUpdateInterval: 0.35,
+  maxActive: 12,
+  activeRadius: 85,
+  sleepRadius: 150,
+  idleRadius: 55,
+  walkSpeed: 1.1,
+  turnSpeed: 5.5,
+  arrivalDistance: 0.5,
+  minIdleSeconds: 0.8,
+  maxIdleSeconds: 2.8,
+  minWaitSeconds: 0.6,
+  maxWaitSeconds: 1.8,
+  minObserveSeconds: 0.8,
+  maxObserveSeconds: 2.6,
+  wanderRadius: 12,
+  maxPathSearchRadius: 24,
+  farUpdateInterval: 0.25,
+  separationRadius: 0.9,
 };
