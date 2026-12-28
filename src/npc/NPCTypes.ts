@@ -1,4 +1,6 @@
-﻿export type NPCBehaviorState = 'idle' | 'walking' | 'waiting' | 'observing' | 'wandering' | 'sitting';
+﻿export type NPCBehaviorState = 'idle' | 'walking' | 'waiting' | 'observing' | 'wandering' | 'sitting' | 'talking';
+
+export type NPCSocialKind = 'chat' | 'greet' | 'queue' | 'vendor';
 
 export type NPCRole = 'resident' | 'vendor' | 'customer' | 'student' | 'worker' | 'elder' | 'visitor';
 export type NPCAgeGroup = 'young' | 'adult' | 'elder';

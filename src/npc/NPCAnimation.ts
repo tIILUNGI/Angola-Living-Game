@@ -73,6 +73,19 @@ export class NPCAnimation {
       return;
     }
 
+    if (metrics.state === 'talking') {
+      const talk = Math.sin(this.gesturePhase * 2.2);
+      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.5) * 0.2;
+      this.rig.head.rotation.x = -0.02 + Math.sin(this.idlePhase * 0.8) * 0.03;
+      this.rig.torso.rotation.y = Math.sin(this.gesturePhase * 0.6) * 0.06;
+      this.rig.armL.rotation.x = -0.35;
+      this.rig.armR.rotation.x = -0.45 + talk * 0.12;
+      this.rig.armR.rotation.z = -0.12;
+      this.rig.forearmL.rotation.x = -0.55;
+      this.rig.forearmR.rotation.x = -0.65 + Math.max(0, talk) * 0.25;
+      return;
+    }
+
     // Walk / idle locomotion
     this.rig.legL.rotation.x = swing;
     this.rig.legR.rotation.x = -swing;

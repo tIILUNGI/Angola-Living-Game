@@ -6,12 +6,13 @@ export interface NPCStateTransition {
 }
 
 const ALLOWED: Readonly<Record<NPCBehaviorState, readonly NPCBehaviorState[]>> = {
-  idle: ['wandering', 'walking', 'waiting', 'observing', 'sitting'],
-  walking: ['idle', 'waiting', 'observing', 'sitting', 'wandering'],
-  waiting: ['idle', 'wandering', 'walking', 'observing', 'sitting'],
-  sitting: ['idle', 'waiting', 'observing', 'wandering'],
-  observing: ['idle', 'waiting', 'wandering', 'walking', 'sitting'],
-  wandering: ['idle', 'waiting', 'observing', 'walking', 'sitting'],
+  idle: ['wandering', 'walking', 'waiting', 'observing', 'sitting', 'talking'],
+  walking: ['idle', 'waiting', 'observing', 'sitting', 'wandering', 'talking'],
+  waiting: ['idle', 'wandering', 'walking', 'observing', 'sitting', 'talking'],
+  sitting: ['idle', 'waiting', 'observing', 'wandering', 'talking'],
+  observing: ['idle', 'waiting', 'wandering', 'walking', 'sitting', 'talking'],
+  wandering: ['idle', 'waiting', 'observing', 'walking', 'sitting', 'talking'],
+  talking: ['idle', 'waiting', 'observing', 'wandering', 'sitting'],
 };
 
 export class NPCStateMachine {
@@ -83,6 +84,10 @@ export function pickNextNpcState(
       if (r < 0.35) return 'idle';
       if (r < 0.65) return 'observing';
       return 'wandering';
+    case 'talking':
+      if (r < 0.45) return 'wandering';
+      if (r < 0.7) return 'idle';
+      return 'observing';
     default:
       return 'idle';
   }

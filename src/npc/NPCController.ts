@@ -45,6 +45,7 @@ export class NPCController {
   private stuckTime = 0;
   private lastX = 0;
   private lastZ = 0;
+  private socialPartnerId: string | null = null;
 
   public constructor(def: NPCDefinition, shared: NPCSharedResources, world: StaticCollisionWorld) {
     this.def = def;
@@ -128,7 +129,15 @@ export class NPCController {
     this.stateMachine.update(dt);
     const state = this.stateMachine.getState();
 
-    if (state === 'walking' || state === 'wandering') {
+    if (state === 'talking') {
+      this.movement.horizontalSpeed = 0;
+      this.movement.clearPath();
+      this.movement.snapGround();
+      if (this.stateMachine.getStateTime() >= this.stateDuration) {
+        this.socialPartnerId = null;
+        this.chooseNextState(ctx);
+      }
+    } else if (state === 'walking' || state === 'wandering') {
       const speed = (this.def.speedMps ?? ctx.config.walkSpeed) * (far ? 0.9 : 1);
       let arrived = false;
       let remaining = clamp(dt, 0, 0.25);
@@ -158,6 +167,32 @@ export class NPCController {
       horizontalSpeed: this.movement.horizontalSpeed,
       state: this.stateMachine.getState(),
     });
+  }
+
+  public canSocialize(): boolean {
+    const s = this.stateMachine.getState();
+    return this.active && !this.reservedSeatId && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
+  }
+
+  public isTalking(): boolean {
+    return this.stateMachine.getState() === 'talking';
+  }
+
+  public getSocialPartnerId(): string | null {
+    return this.socialPartnerId;
+  }
+
+  public beginTalking(partnerId: string, durationSeconds: number, faceX: number, faceZ: number): boolean {
+    if (!this.canSocialize()) return false;
+    this.movement.clearPath();
+    this.movement.horizontalSpeed = 0;
+    const dx = faceX - this.movement.x;
+    const dz = faceZ - this.movement.z;
+    if (Math.hypot(dx, dz) > 0.01) this.movement.facingYaw = Math.atan2(dx, dz);
+    this.socialPartnerId = partnerId;
+    this.stateDuration = Math.max(1.5, durationSeconds);
+    this.stateMachine.transition('talking');
+    return true;
   }
 
   private applySeparation(ctx: NPCControllerContext): void {
@@ -204,6 +239,9 @@ export class NPCController {
     const current = this.stateMachine.getState();
     if (current === 'sitting') {
       this.releaseSeat(ctx);
+    }
+    if (current === 'talking') {
+      this.socialPartnerId = null;
     }
 
     const next = pickNextNpcState(current, ctx.rand);

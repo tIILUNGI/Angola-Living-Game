@@ -68,6 +68,7 @@ export class NPCManager {
   private readonly config: NPCConfiguration;
   private readonly rand: () => number;
   private disposed = false;
+  private socialCooldown = 2;
 
   public constructor(options: NPCManagerOptions) {
     const density = options.density ?? options.config?.density ?? DEFAULT_NPC_CONFIGURATION.density;
@@ -142,6 +143,54 @@ export class NPCManager {
     for (const npc of list) {
       npc.update(dt, ctx);
     }
+    this.updateSocial(dt, list);
+  }
+
+  private updateSocial(dt: number, list: readonly NPCController[]): void {
+    this.socialCooldown -= dt;
+    if (this.socialCooldown > 0) return;
+    this.socialCooldown = 3 + this.rand() * 4;
+
+    const talking = list.filter((n) => n.isTalking()).length;
+    if (talking >= 4) return; // max 2 pairs talking
+
+    // Find nearby candidates not already talking
+    const candidates = list.filter((n) => n.canSocialize());
+    for (let i = 0; i < candidates.length; i += 1) {
+      const a = candidates[i];
+      if (!a.canSocialize()) continue;
+      for (let j = i + 1; j < candidates.length; j += 1) {
+        const b = candidates[j];
+        if (!b.canSocialize()) continue;
+        const pa = a.getPosition();
+        const pb = b.getPosition();
+        const d = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+        if (d < 1.2 || d > 3.2) continue;
+        if (this.rand() > 0.45) continue;
+        const dur = 3 + this.rand() * 4;
+        const aOk = a.beginTalking(b.id, dur, pb.x, pb.z);
+        const bOk = b.beginTalking(a.id, dur, pa.x, pa.z);
+        if (!aOk || !bOk) {
+          // if one failed, the other will just expire naturally; keep simple
+        }
+        return;
+      }
+    }
+  }
+
+  public getNearest(x: number, z: number, maxDistance: number): NPCController | null {
+    let best: NPCController | null = null;
+    let bestD = maxDistance;
+    for (const npc of this.registry.list()) {
+      if (!npc.isActive()) continue;
+      const p = npc.getPosition();
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = npc;
+      }
+    }
+    return best;
   }
 
   public getDebugState(playerPosition?: { x: number; z: number }): NPCDebugState {

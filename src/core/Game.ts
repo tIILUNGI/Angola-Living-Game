@@ -714,6 +714,11 @@ export class Game {
       this.interactionPrompt.show(seat.text, seat.canSit, seat.reason);
       return;
     }
+    const npc = this.npcs.getNearest(pos.x, pos.z, 1.8);
+    if (npc) {
+      this.interactionPrompt.show(`E - Falar com ${npc.def.name}`, true);
+      return;
+    }
     this.interactionPrompt.hide();
   }
 
@@ -784,13 +789,20 @@ export class Game {
       return;
     }
     const result = this.interaction.tryInteract(pos.x, pos.z);
-    if (!result) return;
-    if (result.kind === 'denied') {
-      this.interactionPrompt.show(`E — ${result.point.label}`, false, result.reason);
+    if (result) {
+      if (result.kind === 'denied') {
+        this.interactionPrompt.show(`E — ${result.point.label}`, false, result.reason);
+        return;
+      }
+      if (result.kind === 'enter') {
+        this.enterInterior(result.point.interiorId, result.point.exitTarget);
+      }
       return;
     }
-    if (result.kind === 'enter') {
-      this.enterInterior(result.point.interiorId, result.point.exitTarget);
+
+    const npc = this.npcs.getNearest(pos.x, pos.z, 1.8);
+    if (npc) {
+      this.talkToNpc(npc.id);
     }
   }
 
@@ -949,6 +961,27 @@ export class Game {
     });
     // The wardrobe is modal: freeze movement, mouse-look and pending E/V presses.
     this.refreshInputState();
+  }
+
+  private talkToNpc(npcId: string): void {
+    const npc = this.npcs.registry.get(npcId);
+    if (!npc) return;
+    const def = npc.def;
+    const role = def.role ?? 'resident';
+    const linesByRole: Record<string, string[]> = {
+      vendor: ['Bom dia! Dá uma volta, temos coisa boa aqui.', 'Está tudo fresco hoje, mano.', 'Passa sempre, a banca está aqui.'],
+      customer: ['Estou só a ver o preço primeiro.', 'Hoje o bairro está cheio, né?', 'Já já vou resolver o que vim fazer.'],
+      worker: ['Estou a tratar de umas coisas, mas está tudo bem.', 'Dia de trabalho, mas vamos andando.', 'Mais logo passo na cantina.'],
+      student: ['Estou a caminho, mas o bairro está fixe hoje.', 'Depois das aulas passo aqui no largo.', 'Tá-se bem aqui no Prenda.'],
+      elder: ['Boa tarde, meu filho. O Prenda continua vivo.', 'Já vi muita coisa aqui neste bairro.', 'Vai com calma, menino.'],
+      visitor: ['Estou a conhecer melhor esta zona.', 'O bairro tem muita vida.', 'Estou só de passagem, mas gosto daqui.'],
+      resident: ['Está-se bem, vizinho.', 'Aqui no Prenda a gente conhece-se.', 'Mais tarde nos vemos por aí.'],
+    };
+    const lines = linesByRole[role] ?? linesByRole.resident;
+    const pick = lines[Math.floor(Math.abs((Date.now() / 1000) | 0) % lines.length)] ?? lines[0];
+    const pos = this.player.movement.position;
+    npc.beginTalking('player', 2.5, pos.x, pos.z);
+    this.showTransientPrompt(`${def.name}: ${pick}`, 2600);
   }
 
   private showTransientPrompt(text: string, durationMs: number): void {
