@@ -1,9 +1,10 @@
-﻿import type { NPCBehaviorState, NPCMood } from './NPCTypes';
+﻿import type { NPCActivityKind, NPCBehaviorState, NPCMood } from './NPCTypes';
 import type { NPCRig } from './NPCRig';
 
 export interface NPCAnimationMetrics {
   readonly horizontalSpeed: number;
   readonly state: NPCBehaviorState;
+  readonly activity?: NPCActivityKind | null;
   readonly mood?: NPCMood;
   /** Local head look yaw offset (radians), already relative to body facing. */
   readonly lookYaw?: number;
@@ -128,6 +129,53 @@ export class NPCAnimation {
       this.rig.forearmR.rotation.x = -0.75;
       this.rig.armL.rotation.x = -0.2;
       this.rig.forearmL.rotation.x = -0.35;
+      return;
+    }
+
+    // Activity-specific poses (override idle/waiting/observing)
+    if (metrics.activity === 'phone') {
+      this.rig.head.rotation.y = this.lookYaw * 0.2;
+      this.rig.head.rotation.x = 0.35 + Math.sin(this.idlePhase * 0.3) * 0.02 + this.lookPitch * 0.2;
+      this.rig.torso.rotation.x = 0.05;
+      this.rig.armR.rotation.x = -0.95;
+      this.rig.armL.rotation.x = -0.25;
+      this.rig.forearmR.rotation.x = -1.15;
+      this.rig.forearmL.rotation.x = -0.35;
+      this.rig.armR.rotation.z = -0.15;
+      return;
+    }
+    if (metrics.activity === 'reading') {
+      this.rig.head.rotation.y = this.lookYaw * 0.15;
+      this.rig.head.rotation.x = 0.28 + Math.sin(this.idlePhase * 0.2) * 0.015 + this.lookPitch * 0.15;
+      this.rig.torso.rotation.x = 0.06;
+      this.rig.armL.rotation.x = -0.75;
+      this.rig.armR.rotation.x = -0.75;
+      this.rig.forearmL.rotation.x = -0.95;
+      this.rig.forearmR.rotation.x = -0.95;
+      this.rig.armL.rotation.z = 0.08;
+      this.rig.armR.rotation.z = -0.08;
+      return;
+    }
+    if (metrics.activity === 'eating_drinking') {
+      const sip = Math.max(0, Math.sin(this.gesturePhase * 1.2));
+      this.rig.head.rotation.y = this.lookYaw * 0.2;
+      this.rig.head.rotation.x = -0.05 + sip * -0.05 + this.lookPitch * 0.2;
+      this.rig.torso.rotation.x = 0.03;
+      this.rig.armR.rotation.x = -0.75 - sip * 0.45;
+      this.rig.forearmR.rotation.x = -1.1 - sip * 0.35;
+      this.rig.armL.rotation.x = -0.25;
+      this.rig.forearmL.rotation.x = -0.35;
+      return;
+    }
+    if (metrics.activity === 'working') {
+      const work = Math.sin(this.gesturePhase * 1.6);
+      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.4) * 0.18 + this.lookYaw * 0.4;
+      this.rig.head.rotation.x = 0.05 + this.lookPitch * 0.2;
+      this.rig.torso.rotation.y = work * 0.05;
+      this.rig.armR.rotation.x = -0.45 + work * 0.15;
+      this.rig.armL.rotation.x = -0.35 - work * 0.1;
+      this.rig.forearmR.rotation.x = -0.65;
+      this.rig.forearmL.rotation.x = -0.55;
       return;
     }
 

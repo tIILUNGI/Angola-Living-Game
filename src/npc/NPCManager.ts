@@ -10,6 +10,7 @@ import { createNPCSharedResources, type NPCSharedResources } from './NPCRig';
 import { PRENDA_NPC_DEFINITIONS } from './NPCSpawnCatalog';
 import type { NPCDefinition } from './NPCTypes';
 import { NPCQueueSystem, PRENDA_QUEUE_POINTS } from './NPCQueueSystem';
+import { NPCActivityPointRegistry, PRENDA_ACTIVITY_POINTS, buildBenchActivityPoints, type NPCActivityPoint } from './NPCActivityPoints';
 
 export interface NPCManagerOptions {
   readonly parent: Object3D;
@@ -77,6 +78,9 @@ export class NPCManager {
   private groupCooldown = 6;
   private groupSeq = 0;
   private readonly familiarity = new Map<string, number>();
+  private readonly activityPoints: NPCActivityPoint[] = [];
+  private readonly activityRegistry = new NPCActivityPointRegistry();
+  private activityCooldown = 5;
 
   public constructor(options: NPCManagerOptions) {
     const density = options.density ?? options.config?.density ?? DEFAULT_NPC_CONFIGURATION.density;
@@ -92,6 +96,7 @@ export class NPCManager {
     this.registry = new NPCRegistry();
     this.shared = createNPCSharedResources();
     this.queues = new NPCQueueSystem(PRENDA_QUEUE_POINTS, this.grid);
+    this.activityPoints = [...PRENDA_ACTIVITY_POINTS, ...buildBenchActivityPoints(this.seats)];
 
     const defs = (options.definitions ?? PRENDA_NPC_DEFINITIONS).slice(0, this.config.maxActive);
     for (const def of defs) {
@@ -175,6 +180,7 @@ export class NPCManager {
     this.updateSocial(dt, list);
     this.updateQueues(dt, list);
     this.updateGroups(dt, list);
+    this.updateActivities(dt, list);
     this.updateCommerce(dt, list, options?.timeOfDay ?? 'morning');
   }
 
@@ -349,6 +355,87 @@ export class NPCManager {
 
   public markFamiliarPublic(a: string, b: string): void {
     this.markFamiliar(a, b);
+  }
+
+﻿  private updateActivities(dt: number, list: readonly NPCController[]): void {
+    this.activityCooldown -= dt;
+    for (const npc of list) {
+      const ended = npc.tickActivity(dt);
+      if (ended?.pointId) {
+        this.activityRegistry.vacate(ended.pointId, npc.id);
+        const point = this.activityPoints.find((pp) => pp.id === ended.pointId);
+        if (point?.seatId) this.seatRegistry.vacate(point.seatId, npc.id);
+        if (point?.seatId) npc.clearReservedSeat();
+      }
+      if (!npc.isActive() && npc.isDoingActivity()) {
+        const info = npc.interruptActivity({ seatRegistry: this.seatRegistry });
+        if (info?.pointId) {
+          this.activityRegistry.vacate(info.pointId, npc.id);
+          const point = this.activityPoints.find((pp) => pp.id === info.pointId);
+          if (point?.seatId) this.seatRegistry.vacate(point.seatId, npc.id);
+        }
+      }
+    }
+    if (this.activityCooldown > 0) return;
+    this.activityCooldown = 4 + this.rand() * 4;
+
+    const candidates = list.filter((n) => n.isActive() && n.canStartActivity() && n.getActivityCooldown() <= 0);
+    if (candidates.length === 0) return;
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const npc = candidates[Math.floor(this.rand() * candidates.length)];
+      if (!npc || !npc.canStartActivity()) continue;
+      const p = npc.getPersonality();
+      const role = npc.getRole();
+
+      const roll = this.rand();
+      let kind: 'phone'|'reading'|'resting'|'observing'|'eating_drinking'|'working' = 'observing';
+      if (role === 'vendor' && roll < 0.45) kind = 'working';
+      else if (p.restFrequency > 0.6 && roll < 0.35) kind = 'resting';
+      else if (p.individualActivityInterest > 0.55 && roll < 0.35) kind = this.rand() < 0.5 ? 'phone' : 'reading';
+      else if (p.commerceInterest > 0.6 && roll < 0.30) kind = 'eating_drinking';
+      else if (p.curiosity > 0.6 && roll < 0.45) kind = 'observing';
+      else if (roll < 0.20) kind = 'phone';
+      else if (roll < 0.35) kind = 'observing';
+      else continue;
+
+      const pos = npc.getPosition();
+      let best: NPCActivityPoint | null = null;
+      let bestD = Infinity;
+      for (const point of this.activityPoints) {
+        if (!point.allowed.includes(kind)) continue;
+        if (!this.activityRegistry.isAvailable(point)) continue;
+        if (kind === 'resting' && point.seatId && this.seatRegistry.isOccupied(point.seatId)) continue;
+        const d = Math.hypot(point.x - pos.x, point.z - pos.z);
+        const maxD = kind === 'working' ? 30 : 18;
+        if (d > maxD || d >= bestD) continue;
+        bestD = d;
+        best = point;
+      }
+      if (!best) continue;
+
+      const dist = Math.hypot(best.x - pos.x, best.z - pos.z);
+      if (dist > 1.6) {
+        const ok = npc.goToPoint(this.grid, { x: best.x, z: best.z });
+        if (!ok) continue;
+        return;
+      }
+
+      if (!this.activityRegistry.occupy(best.id, npc.id, best.capacity)) continue;
+      if (kind === 'resting' && best.seatId) {
+        const okSeat = this.seatRegistry.occupy(best.seatId, { kind: 'npc', id: npc.id });
+        if (!okSeat) { this.activityRegistry.vacate(best.id, npc.id); continue; }
+        npc.setReservedSeatId(best.seatId);
+      }
+      const dur = kind === 'resting' ? (6 + this.rand() * 8) : kind === 'working' ? (8 + this.rand() * 10) : (4 + this.rand() * 7);
+      const started = npc.beginActivity(kind, best.id, dur, best.facingYaw);
+      if (!started) {
+        this.activityRegistry.vacate(best.id, npc.id);
+        if (kind === 'resting' && best.seatId) this.seatRegistry.vacate(best.seatId, npc.id);
+        continue;
+      }
+      return;
+    }
   }
 
   private updateCommerce(dt: number, list: readonly NPCController[], timeOfDay: 'morning' | 'afternoon' | 'dusk' | 'night'): void {

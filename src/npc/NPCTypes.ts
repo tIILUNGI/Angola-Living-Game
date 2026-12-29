@@ -71,6 +71,8 @@ export function resolvePersonality(p?: NPCPersonality, role?: NPCRole): Resolved
 
 export type NPCMood = 'neutral' | 'interested' | 'attentive' | 'conversing' | 'curious' | 'resting' | 'surprised';
 
+export type NPCActivityKind = 'phone' | 'reading' | 'resting' | 'observing' | 'eating_drinking' | 'working';
+
 export type DayPeriod = 'morning' | 'afternoon' | 'dusk' | 'night';
 
 export interface NPCRoutine {

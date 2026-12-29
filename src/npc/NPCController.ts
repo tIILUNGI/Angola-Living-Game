@@ -59,6 +59,10 @@ export class NPCController {
   private groupFollowOffsetZ = 0;
   private groupUntil = 0;
   private groupRepathCooldown = 0;
+  private activityKind: import('./NPCTypes').NPCActivityKind | null = null;
+  private activityPointId: string | null = null;
+  private activityUntil = 0;
+  private activityCooldown = 3 + Math.random() * 4;
 
   public constructor(def: NPCDefinition, shared: NPCSharedResources, world: StaticCollisionWorld) {
     this.def = def;
@@ -251,6 +255,7 @@ export class NPCController {
       this.animation.update(Math.min(dt, 0.05), {
         horizontalSpeed: this.movement.horizontalSpeed,
         state: animState,
+        activity: this.activityKind,
         mood,
         lookYaw,
         lookPitch,
@@ -261,7 +266,7 @@ export class NPCController {
 
   public canSocialize(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.reservedSeatId && !this.queuePointId && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
+    return this.active && !this.reservedSeatId && !this.queuePointId && !this.activityKind && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
   }
 
   public isTalking(): boolean {
@@ -293,9 +298,75 @@ export class NPCController {
     return resolvePersonality(this.def.personality, this.def.role);
   }
 
+  public getActivityKind(): import('./NPCTypes').NPCActivityKind | null { return this.activityKind; }
+  public getActivityPointId(): string | null { return this.activityPointId; }
+  public isDoingActivity(): boolean { return this.activityKind !== null; }
+
+  public canStartActivity(): boolean {
+    const s = this.stateMachine.getState();
+    return this.active && !this.queuePointId && !this.socialPartnerId && !this.groupId && !this.reservedSeatId && !this.activityKind
+      && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
+  }
+
+  public beginActivity(kind: import('./NPCTypes').NPCActivityKind, pointId: string, durationSeconds: number, faceYaw?: number): boolean {
+    if (!this.canStartActivity()) return false;
+    this.movement.clearPath();
+    this.movement.horizontalSpeed = 0;
+    if (typeof faceYaw === 'number') this.movement.facingYaw = faceYaw;
+    this.activityKind = kind;
+    this.activityPointId = pointId;
+    this.activityUntil = Math.max(2, durationSeconds);
+    const state = kind === 'resting' ? 'sitting' : (kind === 'observing' ? 'observing' : 'waiting');
+    this.stateMachine.transition(state);
+    this.stateDuration = 999;
+    return true;
+  }
+
+  public interruptActivity(ctx?: { seatRegistry: { vacate: (seatId: string, occupantId: string) => void } }): { kind: import('./NPCTypes').NPCActivityKind; pointId: string | null } | null {
+    if (!this.activityKind) return null;
+    const info = { kind: this.activityKind, pointId: this.activityPointId };
+    this.activityKind = null;
+    this.activityPointId = null;
+    this.activityUntil = 0;
+    this.activityCooldown = 6;
+    if (this.reservedSeatId && ctx) {
+      ctx.seatRegistry.vacate(this.reservedSeatId, this.id);
+      this.reservedSeatId = null;
+    }
+    if (this.stateMachine.getState() === 'waiting' || this.stateMachine.getState() === 'observing' || this.stateMachine.getState() === 'sitting') {
+      this.stateMachine.transition('idle');
+      this.stateDuration = 0.3;
+    }
+    return info;
+  }
+
+  public tickActivity(dt: number): { kind: import('./NPCTypes').NPCActivityKind; pointId: string | null } | null {
+    if (!this.activityKind) {
+      this.activityCooldown -= dt;
+      return null;
+    }
+    this.activityUntil -= dt;
+    if (this.activityUntil > 0) return null;
+    const info = { kind: this.activityKind, pointId: this.activityPointId };
+    this.activityKind = null;
+    this.activityPointId = null;
+    this.activityCooldown = 8 + Math.random() * 8;
+    if (info.kind === 'resting') {
+      this.reservedSeatId = null;
+    }
+    this.stateMachine.transition('idle');
+    this.stateDuration = 0.4;
+    return info;
+  }
+
+  public clearReservedSeat(): void { this.reservedSeatId = null; }
+  public setReservedSeatId(seatId: string | null): void { this.reservedSeatId = seatId; }
+
+  public getActivityCooldown(): number { return this.activityCooldown; }
+
   public canDoCommerce(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.reservedSeatId && !this.socialPartnerId && !this.queuePointId && !this.groupId && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
+    return this.active && !this.reservedSeatId && !this.socialPartnerId && !this.queuePointId && !this.groupId && !this.activityKind && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
   }
 
   public beginQueueing(durationSeconds: number, faceX: number, faceZ: number): boolean {
@@ -343,7 +414,7 @@ export class NPCController {
 
   public canJoinGroup(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.queuePointId && !this.reservedSeatId && !this.socialPartnerId && !this.groupId && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
+    return this.active && !this.queuePointId && !this.reservedSeatId && !this.socialPartnerId && !this.groupId && !this.activityKind && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
   }
 
   public joinGroup(groupId: string, leaderId: string, durationSeconds: number, offsetX: number, offsetZ: number): void {
