@@ -19,6 +19,7 @@ export class MobileControls {
     this.camera = camera;
     this.root = document.createElement('div');
     this.root.className = 'mobile-controls hidden';
+    this.root.innerHTML = `<div class="mobile-rotate"><div class="mobile-rotate__card"><div class="mobile-rotate__icon">📱↻</div><div class="mobile-rotate__title">Roda o telemóvel</div><div class="mobile-rotate__text">Para jogar melhor, usa o modo horizontal (paisagem).</div></div></div>`;
     this.root.innerHTML = '';
     this.joystick = document.createElement('div');
     this.joystick.className = 'mobile-joystick';

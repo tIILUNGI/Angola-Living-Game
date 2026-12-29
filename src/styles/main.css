@@ -444,3 +444,11 @@ body {
 .player-hud__detail-close{border:0;background:transparent;color:#fff;font-size:16px;cursor:pointer;line-height:1}
 .player-hud__detail-body{opacity:.92;margin:2px 0}
 .player-hud__detail-tip{opacity:.75;margin-top:6px}
+
+.mobile-rotate{display:none;position:absolute;inset:0;pointer-events:auto;background:rgba(10,10,10,.72);align-items:center;justify-content:center;padding:24px;z-index:5}
+.mobile-rotate__card{max-width:320px;text-align:center;color:#f3efe8;background:rgba(25,23,20,.92);border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:22px 18px}
+.mobile-rotate__icon{font-size:42px;margin-bottom:10px}
+.mobile-rotate__title{font-size:20px;font-weight:700;margin-bottom:8px}
+.mobile-rotate__text{font-size:14px;opacity:.85}
+.mobile-controls.portrait .mobile-rotate{display:flex}
+.mobile-controls.portrait .mobile-look,.mobile-controls.portrait .mobile-joystick,.mobile-controls.portrait .mobile-actions{display:none !important}
