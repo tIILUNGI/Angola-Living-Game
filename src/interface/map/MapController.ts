@@ -154,6 +154,7 @@ export class MapController {
     this.bindEvents();
   }
 
+  public setMinimapVisible(v: boolean): void { this.minimapCanvas.style.display = v ? '' : 'none'; }
   public get isOpen(): boolean {
     return this.open;
   }
@@ -172,7 +173,7 @@ export class MapController {
   }
 
   public close(): void {
-    if (!this.open) return;
+    if (!this.open) { this.minimapCanvas.style.display = ''; return; }
     this.open = false;
     this.notice = null;
     this.expandedOverlay.classList.add('hidden');

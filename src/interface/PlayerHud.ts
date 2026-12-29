@@ -90,5 +90,6 @@ export class PlayerHud {
     });
   }
 
+  public setVisible(v: boolean): void { this.root.style.display = v ? '' : 'none'; }
   public dispose(): void { this.root.remove(); }
 }

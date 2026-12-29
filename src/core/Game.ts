@@ -437,6 +437,8 @@ export class Game {
     this.sceneManager.applyQuality(this.gameSettings.quality);
     // Camera sensitivity
     this.cameraController.setSensitivity(this.gameSettings.cameraSensitivity);
+    // Key bindings
+    this.player.input.setBindings(this.gameSettings.keyBindings);
     // FPS overlay visibility if present
     if (this.perfOverlay) this.perfOverlay.setVisible(this.gameSettings.showFps);
     // Audio master gain (real, even if no sources yet; avoids decorative control)
@@ -600,6 +602,8 @@ export class Game {
   private update(deltaSeconds: number): void {
     this.updatePerfOverlay(deltaSeconds);
     const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen();
+    this.playerHud.setVisible(!this.map.isOpen);
+    this.map.setMinimapVisible(!this.map.isOpen);
     this.cameraController.setEnabled(!modalOpen);
     // Modal UI (map, wardrobe) captures the keyboard: E/V are ignored while open.
     if (!modalOpen) {
