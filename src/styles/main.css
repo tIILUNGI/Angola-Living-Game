@@ -421,3 +421,26 @@ body {
 .settings-val{min-width:52px;text-align:right;opacity:.85;font-variant-numeric:tabular-nums}
 .settings-menu__footer{margin-top:14px;display:flex;justify-content:flex-end}
 .settings-menu__reset{border:1px solid #b9a88f;background:#efe6d6;padding:8px 10px;border-radius:8px;cursor:pointer}
+
+.mobile-controls{position:fixed;inset:0;z-index:35;pointer-events:none}
+.mobile-controls.hidden{display:none}
+.mobile-look{position:absolute;top:0;right:0;bottom:0;left:40%;pointer-events:auto;touch-action:none}
+.mobile-joystick{position:absolute;left:28px;bottom:28px;width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.22);pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center}
+.mobile-joystick__knob{width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.28);border:2px solid rgba(255,255,255,.35);transform:translate(0,0)}
+.mobile-actions{position:absolute;right:22px;bottom:24px;display:grid;grid-template-columns:repeat(2,72px);gap:10px;pointer-events:auto}
+.mobile-btn{width:72px;height:72px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(20,18,16,.55);color:#fff;font:600 12px system-ui;backdrop-filter:blur(4px);touch-action:manipulation}
+.mobile-btn.active,.mobile-btn:active{background:rgba(90,120,70,.75)}
+.mobile-btn--interact{background:rgba(50,90,55,.65)}
+@media (max-width: 800px){
+  .player-hud{min-width:180px;transform:scale(.92);transform-origin:top left}
+  .settings-gear{left:210px}
+}
+
+.player-hud__row{appearance:none;border:0;color:inherit;width:100%;text-align:left;cursor:pointer}
+.player-hud__row.selected{background:rgba(255,255,255,.14);outline:1px solid rgba(255,255,255,.18)}
+.player-hud__detail{margin-top:8px;padding:8px;border-radius:8px;background:rgba(255,255,255,.08);font-size:11px}
+.player-hud__detail.hidden{display:none}
+.player-hud__detail-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.player-hud__detail-close{border:0;background:transparent;color:#fff;font-size:16px;cursor:pointer;line-height:1}
+.player-hud__detail-body{opacity:.92;margin:2px 0}
+.player-hud__detail-tip{opacity:.75;margin-top:6px}

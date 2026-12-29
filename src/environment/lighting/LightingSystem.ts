@@ -353,10 +353,10 @@ export class LightingSystem {
     (skyUniforms.uSunColor.value as Color).setHex(warm);
 
     this.ambient.color.setHex(lerpColor(0x7088aa, 0xffe9c9, dayFactor));
-    this.ambient.intensity = lerp(0.22, 0.34, dayFactor);
+    this.ambient.intensity = lerp(0.26, 0.34, dayFactor);
     this.hemisphere.color.setHex(lerpColor(0x6c8ab8, 0xd6e6ff, dayFactor));
     this.hemisphere.groundColor.setHex(lerpColor(0x2a2a30, 0x9a7c55, dayFactor));
-    this.hemisphere.intensity = lerp(0.38, 0.98, dayFactor);
+    this.hemisphere.intensity = lerp(0.44, 0.98, dayFactor);
 
     if (this.scene.fog instanceof Fog) {
       this.scene.fog.color.setHex(lerpColor(0x1a2330, 0xe0d4bf, Math.max(dayFactor, sunrise * 0.7, sunset * 0.7)));

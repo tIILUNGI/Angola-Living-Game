@@ -29,6 +29,9 @@ export class InputState {
   private interactQueued = false;
   private viewToggleQueued = false;
   private enabled = true;
+  private virtualX = 0;
+  private virtualZ = 0;
+  private virtualRun = false;
 
   public press(code: string): void {
     if (!HANDLED_CODES.has(code) || !this.enabled) {
@@ -55,6 +58,9 @@ export class InputState {
     this.jumpQueued = false;
     this.interactQueued = false;
     this.viewToggleQueued = false;
+    this.virtualX = 0;
+    this.virtualZ = 0;
+    this.virtualRun = false;
   }
 
   public setEnabled(enabled: boolean): void {
@@ -80,8 +86,12 @@ export class InputState {
     const left = this.pressed.has('KeyA') || this.pressed.has('ArrowLeft');
     const forward = this.pressed.has('KeyW') || this.pressed.has('ArrowUp');
     const back = this.pressed.has('KeyS') || this.pressed.has('ArrowDown');
-    const x = (right ? 1 : 0) - (left ? 1 : 0);
-    const z = (forward ? 1 : 0) - (back ? 1 : 0);
+    let x = (right ? 1 : 0) - (left ? 1 : 0);
+    let z = (forward ? 1 : 0) - (back ? 1 : 0);
+    if (Math.abs(this.virtualX) > 0.01 || Math.abs(this.virtualZ) > 0.01) {
+      x = Math.max(-1, Math.min(1, x + this.virtualX));
+      z = Math.max(-1, Math.min(1, z + this.virtualZ));
+    }
     return { x, z };
   }
 
@@ -89,7 +99,7 @@ export class InputState {
     if (!this.enabled) {
       return false;
     }
-    return this.pressed.has('ShiftLeft') || this.pressed.has('ShiftRight');
+    return this.virtualRun || this.pressed.has('ShiftLeft') || this.pressed.has('ShiftRight');
   }
 
   /** Returns true once per jump press (edge triggered). */
@@ -112,6 +122,12 @@ export class InputState {
     this.viewToggleQueued = false;
     return this.enabled ? queued : false;
   }
+
+  public setVirtualAxes(x: number, z: number): void { if(!this.enabled){ this.virtualX=0; this.virtualZ=0; return;} this.virtualX = x; this.virtualZ = z; }
+  public setVirtualRun(v: boolean): void { this.virtualRun = this.enabled ? v : false; }
+  public queueJump(): void { if (this.enabled) this.jumpQueued = true; }
+  public queueInteract(): void { if (this.enabled) this.interactQueued = true; }
+  public queueViewToggle(): void { if (this.enabled) this.viewToggleQueued = true; }
 }
 
 export interface PlayerInputOptions {
@@ -170,6 +186,12 @@ export class PlayerInput {
   public getState(): InputState {
     return this.state;
   }
+
+  public setVirtualAxes(x: number, z: number): void { this.state.setVirtualAxes(x, z); }
+  public setVirtualRun(v: boolean): void { this.state.setVirtualRun(v); }
+  public queueJump(): void { this.state.queueJump(); }
+  public queueInteract(): void { this.state.queueInteract(); }
+  public queueViewToggle(): void { this.state.queueViewToggle(); }
 
   public dispose(): void {
     if (this.disposed) {

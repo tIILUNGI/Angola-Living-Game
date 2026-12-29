@@ -476,6 +476,7 @@ export class CameraController {
     }
   }
 
+  public applyLookInput(deltaX: number, deltaY: number): void { this.applyLook(deltaX, deltaY); }
   private applyLook(deltaX: number, deltaY: number): void {
     if (!this.enabled) return;
     if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) {

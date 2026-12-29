@@ -40,7 +40,7 @@ export class StreetLamps {
   public setNightFactor(factor: number): void {
     const f = Math.max(0, Math.min(1, factor));
     for (const b of this.bulbs) b.emissiveIntensity = f * 2.2;
-    for (const l of this.lights) { l.intensity = f * 3.2; l.visible = f > 0.02; }
+    for (const l of this.lights) { l.intensity = f * 3.8; l.visible = f > 0.02; }
   }
 
   public dispose(): void {

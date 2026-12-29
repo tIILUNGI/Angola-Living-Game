@@ -1,5 +1,6 @@
 import { ControlsHint } from '../interface/ControlsHint';
 import { PlayerHud } from '../interface/PlayerHud';
+import { MobileControls } from '../interface/MobileControls';
 import { SettingsMenu } from '../interface/SettingsMenu';
 import { PlayerNeeds } from '../player/PlayerNeeds';
 import { loadGameSettings, saveGameSettings, type GameSettingsState } from './GameSettings';
@@ -103,6 +104,7 @@ export class Game {
   private gameSettings: GameSettingsState;
   private nightApproachCooldown = 8;
   private readonly playerHud: PlayerHud;
+  private readonly mobileControls: MobileControls;
   private readonly settingsMenu: SettingsMenu;
   private readonly player: PlayerController;
   private readonly cameraController: CameraController;
@@ -206,6 +208,7 @@ export class Game {
     this.sceneManager.scene.add(this.nightLights.group);
     this.streetLamps = new StreetLamps(createPrendaStreetLamps());
     this.sceneManager.scene.add(this.streetLamps.group);
+    this.mobileControls = new MobileControls(overlayRoot, this.player.input, this.cameraController);
     this.settingsMenu = new SettingsMenu(overlayRoot, {
       initial: this.gameSettings,
       onChange: (next) => this.applyGameSettings(next),
@@ -527,6 +530,7 @@ export class Game {
     this.playerHud.dispose();
     this.nightLights.dispose();
     this.streetLamps.dispose();
+    this.mobileControls.dispose();
     this.settingsMenu.dispose();
     this.cantinaShop.dispose();
     this.buildingIndicators.dispose();
