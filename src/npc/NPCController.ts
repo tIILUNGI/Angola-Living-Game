@@ -71,7 +71,12 @@ export class NPCController {
     this.def = def;
     this.homeX = def.spawn.x;
     this.homeZ = def.spawn.z;
-    this.rig = new NPCRig(shared, def.appearance);
+    const appearance = {
+      ...def.appearance,
+      heightScale: def.appearance.heightScale ?? (def.ageGroup === 'elder' ? 0.94 : def.ageGroup === 'young' ? 0.95 : 1.0),
+      bulkScale: def.appearance.bulkScale ?? (def.role === 'worker' ? 1.05 : def.role === 'elder' ? 0.96 : 1.0),
+    };
+    this.rig = new NPCRig(shared, appearance);
     this.movement = new NPCMovement(world, def.spawn.x, 0, def.spawn.z, def.spawn.facingYaw ?? 0);
     this.movement.snapGround();
     this.lastX = this.movement.x;

@@ -9,6 +9,8 @@ export const CANTINA_CATALOG: readonly CantinaProduct[] = [
 
 type Cart = Record<string, number>;
 
+export interface CantinaPurchase { id: string; name: string; qty: number; }
+
 export class CantinaShopUI {
   private readonly root: HTMLDivElement;
   private readonly list: HTMLDivElement;
@@ -17,6 +19,7 @@ export class CantinaShopUI {
   private cart: Cart = {};
   private openState = false;
   private onCloseCb: (() => void) | null = null;
+  private onConfirmCb: ((items: CantinaPurchase[]) => void) | null = null;
 
   constructor() {
     this.root = document.createElement('div');
@@ -50,8 +53,9 @@ export class CantinaShopUI {
 
   isOpen(): boolean { return this.openState; }
 
-  open(onClose?: () => void): void {
+  open(onClose?: () => void, onConfirm?: (items: CantinaPurchase[]) => void): void {
     this.onCloseCb = onClose ?? null;
+    this.onConfirmCb = onConfirm ?? null;
     this.cart = {};
     this.feedback.textContent = '';
     this.openState = true;
@@ -70,8 +74,12 @@ export class CantinaShopUI {
     const total = this.total();
     const count = Object.values(this.cart).reduce((a,b)=>a+b,0);
     if (count <= 0) { this.feedback.style.color = '#f2c9a0'; this.feedback.textContent = 'Escolha pelo menos 1 item.'; return; }
+    const items: CantinaPurchase[] = CANTINA_CATALOG
+      .map((p) => ({ id: p.id, name: p.name, qty: this.cart[p.id] ?? 0 }))
+      .filter((p) => p.qty > 0);
+    this.onConfirmCb?.(items);
     this.feedback.style.color = '#b8e0a8';
-    this.feedback.textContent = `Compra simulada confirmada: ${count} item(ns) - ${total} Kz. (Sem economia global)`;
+    this.feedback.textContent = `Compra confirmada: ${count} item(ns) - ${total} Kz.`;
     this.cart = {};
     this.render();
   }

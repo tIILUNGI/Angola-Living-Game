@@ -110,6 +110,8 @@ export interface NPCAppearance {
   readonly accentColor?: number;
   readonly hairStyle?: 'short' | 'buzz' | 'afro' | 'cap';
   readonly accessory?: 'none' | 'bag' | 'cap' | 'apron';
+  readonly heightScale?: number;
+  readonly bulkScale?: number;
 }
 
 export interface NPCDefinition {

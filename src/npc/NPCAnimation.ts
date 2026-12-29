@@ -142,6 +142,7 @@ export class NPCAnimation {
       this.rig.forearmR.rotation.x = -1.15;
       this.rig.forearmL.rotation.x = -0.35;
       this.rig.armR.rotation.z = -0.15;
+      this.rig.setProp('phone');
       return;
     }
     if (metrics.activity === 'reading') {
@@ -154,6 +155,7 @@ export class NPCAnimation {
       this.rig.forearmR.rotation.x = -0.95;
       this.rig.armL.rotation.z = 0.08;
       this.rig.armR.rotation.z = -0.08;
+      this.rig.setProp('book');
       return;
     }
     if (metrics.activity === 'eating_drinking') {
@@ -165,6 +167,7 @@ export class NPCAnimation {
       this.rig.forearmR.rotation.x = -1.1 - sip * 0.35;
       this.rig.armL.rotation.x = -0.25;
       this.rig.forearmL.rotation.x = -0.35;
+      this.rig.setProp('cup');
       return;
     }
     if (metrics.activity === 'working') {
@@ -176,6 +179,7 @@ export class NPCAnimation {
       this.rig.armL.rotation.x = -0.35 - work * 0.1;
       this.rig.forearmR.rotation.x = -0.65;
       this.rig.forearmL.rotation.x = -0.55;
+      this.rig.setProp('none');
       return;
     }
 
@@ -224,5 +228,8 @@ export class NPCAnimation {
       this.rig.armR.rotation.x += -0.08 * this.gestureAmt;
       this.rig.forearmR.rotation.x += -0.12 * this.gestureAmt;
     }
+
+    // Visible activity props (shared meshes, toggled only)
+    this.rig.setProp('none');
   }
 }

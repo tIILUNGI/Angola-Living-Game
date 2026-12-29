@@ -28,7 +28,7 @@ import { NavigationGrid } from '../navigation/NavigationGrid';
 import { NavigationController } from '../navigation/NavigationController';
 import { DEFAULT_NAVIGATION_CONFIGURATION } from '../navigation/NavigationConfiguration';
 import { LANDMARK_CATALOG, MAP_LOT_CATALOG, MAP_POIS, WORLD_DATA } from '../data/world/prenda';
-import { TIME_OF_DAY_LABELS, type TimeOfDay } from '../environment/lighting/LightingSystem';
+import type { TimeOfDay } from '../environment/lighting/LightingSystem';
 import { InteractionController } from '../buildings/interactions/InteractionController';
 import { InteriorController } from '../buildings/interiors/InteriorController';
 import type { InteriorInstance } from '../buildings/interiors/InteriorRuntime';
@@ -849,17 +849,26 @@ export class Game {
         this.openWardrobe();
         break;
       case 'rest': {
-        // Day/night hook: resting advances the lighting phase (morning → afternoon → dusk → night).
-        const phase = this.sceneManager.lighting.advanceTimeOfDay();
-        const label = TIME_OF_DAY_LABELS[phase];
+        // Rest recovers needs and advances time.
+        this.playerNeeds.restBoost(35);
+        this.playerNeeds.eat(8);
+        this.playerNeeds.drink(10);
+        this.sceneManager.lighting.setHour(this.sceneManager.lighting.getHour() + 6);
+        const hour = Math.floor(this.sceneManager.lighting.getHour()) % 24;
         this.showTransientPrompt(
-          `Descansaste. O tempo avança para: ${label}.`,
+          `Descansaste. Energia recuperada. Hora: ${String(hour).padStart(2,'0')}:00.`,
           nearest.durationMs ?? 2200,
         );
         break;
       }
       case 'shop':
-        this.cantinaShop.open();
+        this.cantinaShop.open(undefined, (items) => {
+          for (const item of items) {
+            if (item.id === 'agua' || item.id === 'refri') this.playerNeeds.drink(18 * item.qty);
+            if (item.id === 'pao' || item.id === 'sandes' || item.id === 'bolacha') this.playerNeeds.eat(16 * item.qty);
+          }
+          this.showTransientPrompt('Consumiste o que compraste na cantina.', 1800);
+        });
         break;
       case 'info':
         this.showTransientPrompt(nearest.message ?? nearest.prompt, nearest.durationMs ?? 2200);

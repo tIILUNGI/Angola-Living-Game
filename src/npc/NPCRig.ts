@@ -28,6 +28,9 @@ export interface NPCSharedResources {
     readonly shoulder: BoxGeometry;
     readonly bag: BoxGeometry;
     readonly apron: BoxGeometry;
+    readonly phone: BoxGeometry;
+    readonly book: BoxGeometry;
+    readonly cup: CylinderGeometry;
   };
   dispose(): void;
 }
@@ -50,6 +53,9 @@ export function createNPCSharedResources(): NPCSharedResources {
     shoulder: new BoxGeometry(0.12, 0.08, 0.12),
     bag: new BoxGeometry(0.16, 0.2, 0.08),
     apron: new BoxGeometry(0.26, 0.34, 0.03),
+    phone: new BoxGeometry(0.06, 0.11, 0.012),
+    book: new BoxGeometry(0.14, 0.18, 0.03),
+    cup: new CylinderGeometry(0.035, 0.03, 0.09, 8),
   };
   return {
     geometries,
@@ -81,6 +87,9 @@ export class NPCRig {
   public readonly forearmR: Group;
   public readonly shinL: Group;
   public readonly shinR: Group;
+  public readonly propPhone: Mesh;
+  public readonly propBook: Mesh;
+  public readonly propCup: Mesh;
 
   private readonly ownedMaterials: Material[] = [];
   private heightAboveGround = 0;
@@ -192,7 +201,45 @@ export class NPCRig {
       add(this.torso, geo.apron, accent, 0, -0.08, 0.13, 'npc-apron');
     }
 
+    // Held props (hidden by default)
+    const propMatPhone = mat(0x2b2f33, 0.35);
+    const propMatBook = mat(0xcbb89a, 0.9);
+    const propMatCup = mat(0xd9d2c6, 0.45);
+    this.ownedMaterials.push(propMatPhone, propMatBook, propMatCup);
+    this.propPhone = new Mesh(geo.phone, propMatPhone);
+    this.propPhone.name = 'npc-prop-phone';
+    this.propPhone.position.set(0, -0.30, 0.06);
+    this.propPhone.rotation.x = -0.2;
+    this.propPhone.visible = false;
+    this.propPhone.castShadow = true;
+    this.forearmR.add(this.propPhone);
+
+    this.propBook = new Mesh(geo.book, propMatBook);
+    this.propBook.name = 'npc-prop-book';
+    this.propBook.position.set(0, -0.30, 0.08);
+    this.propBook.rotation.x = -0.2;
+    this.propBook.visible = false;
+    this.propBook.castShadow = true;
+    this.forearmL.add(this.propBook);
+
+    this.propCup = new Mesh(geo.cup, propMatCup);
+    this.propCup.name = 'npc-prop-cup';
+    this.propCup.position.set(0, -0.31, 0.05);
+    this.propCup.visible = false;
+    this.propCup.castShadow = true;
+    this.forearmR.add(this.propCup);
+
     this.character.add(this.head);
+
+    const h = Math.max(0.88, Math.min(1.08, appearance.heightScale ?? 1));
+    const b = Math.max(0.9, Math.min(1.12, appearance.bulkScale ?? 1));
+    this.character.scale.set(b, h, b);
+  }
+
+  public setProp(prop: 'phone' | 'book' | 'cup' | 'none'): void {
+    this.propPhone.visible = prop === 'phone';
+    this.propBook.visible = prop === 'book';
+    this.propCup.visible = prop === 'cup';
   }
 
   public setTransform(x: number, y: number, z: number, facingYaw: number, groundY = 0): void {
