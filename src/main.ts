@@ -72,10 +72,7 @@ function bootstrap(): void {
     });
 
     {
-      const debugHost = window as unknown as {
-        __ANGOLA_DEBUG__?: AngolaDebugHandle;
-      };
-      debugHost.__ANGOLA_DEBUG__ = {
+      const debugApi: AngolaDebugHandle = {
         getState: () => game.getDebugState(),
         setQuality: (level) => {
           game.setQuality(level);
@@ -93,6 +90,8 @@ function bootstrap(): void {
           game.clearInspectCamera();
         },
       };
+      (window as unknown as { __ANGOLA_DEBUG__?: AngolaDebugHandle }).__ANGOLA_DEBUG__ = debugApi;
+      (globalThis as unknown as { __ANGOLA_DEBUG__?: AngolaDebugHandle }).__ANGOLA_DEBUG__ = debugApi;
       if (import.meta.env.DEV) {
         console.info(`[${config.name}] v${config.version} iniciado (dev) - qualidade ${game.getQuality().label}.`);
       }
