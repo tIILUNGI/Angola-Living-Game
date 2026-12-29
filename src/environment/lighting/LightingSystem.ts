@@ -301,11 +301,19 @@ export class LightingSystem {
   }
 
   public getHour(): number { return this.hour; }
+  public getNightFactor(): number {
+    const h = ((this.hour % 24) + 24) % 24;
+    if (h >= 19 || h < 5) return 1;
+    if (h >= 17.5 && h < 19) return smoothstep(17.5, 19.0, h);
+    if (h >= 5 && h < 6.5) return 1 - smoothstep(5.0, 6.5, h);
+    return 0;
+  }
 
   /** Advances in-game clock. minutesPerGameHour controls speed (GTA-like feel). */
   public tick(dt: number, minutesPerGameHour = 1): void {
+    const safeDt = Math.min(Math.max(0, dt), 0.25); // avoid jumps on tab inactive / hitch
     const hoursPerSecond = 1 / Math.max(0.1, minutesPerGameHour * 60);
-    this.setHour(this.hour + dt * hoursPerSecond);
+    this.setHour(this.hour + safeDt * hoursPerSecond);
   }
 
   public setHour(hour: number): void {
@@ -318,7 +326,6 @@ export class LightingSystem {
     // Sun path: rises ~6h, peaks ~12h, sets ~18h. Night uses moon-like low cool light.
     const h = ((hour % 24) + 24) % 24;
     const dayFactor = smoothstep(5, 6.5, h) * (1 - smoothstep(18, 19.5, h));
-    const nightFactor = 1 - dayFactor;
     const sunAngle = ((h - 6) / 12) * Math.PI; // 0 at 6h, PI at 18h
     const sunElevation = Math.max(-0.6, Math.sin(sunAngle) * 1.05);
     const sunAzimuth = 0.5 + (h / 24) * Math.PI * 1.2;
@@ -332,11 +339,12 @@ export class LightingSystem {
     const sunColor = lerpColor(0x8fa7ff, lerpColor(0xffc58a, 0xfff3d8, noon), dayFactor);
     const warm = lerpColor(sunColor, 0xffa86a, Math.max(sunrise, sunset) * 0.65);
     this.sun.color.setHex(warm);
-    this.sun.intensity = lerp(0.22, 0.8 + noon * 2.0, dayFactor) + (nightFactor * 0.08);
+    // Night remains visible (Luanda urban night), day is bright.
+    this.sun.intensity = lerp(0.55, 0.8 + noon * 2.0, dayFactor);
 
-    const skyZenith = lerpColor(0x071427, lerpColor(0x3a86d8, 0x2c7cd0, noon), dayFactor);
-    const skyHorizon = lerpColor(0x1a2233, lerpColor(0xffcf9a, 0xe8dcc8, noon), Math.max(dayFactor, sunrise * 0.9, sunset * 0.9));
-    const skyGround = lerpColor(0x0d1118, 0xb8a17c, dayFactor);
+    const skyZenith = lerpColor(0x13253f, lerpColor(0x3a86d8, 0x2c7cd0, noon), dayFactor);
+    const skyHorizon = lerpColor(0x2a3342, lerpColor(0xffcf9a, 0xe8dcc8, noon), Math.max(dayFactor, sunrise * 0.9, sunset * 0.9));
+    const skyGround = lerpColor(0x1a1d22, 0xb8a17c, dayFactor);
     const skyUniforms = this.sky.material.uniforms;
     (skyUniforms.uZenith.value as Color).setHex(skyZenith);
     (skyUniforms.uHorizon.value as Color).setHex(skyHorizon);
@@ -344,16 +352,16 @@ export class LightingSystem {
     (skyUniforms.uSunDirection.value as Vector3).copy(this.sunDirection);
     (skyUniforms.uSunColor.value as Color).setHex(warm);
 
-    this.ambient.color.setHex(lerpColor(0x51607a, 0xffe9c9, dayFactor));
-    this.ambient.intensity = lerp(0.08, 0.34, dayFactor);
-    this.hemisphere.color.setHex(lerpColor(0x3f5f8a, 0xd6e6ff, dayFactor));
-    this.hemisphere.groundColor.setHex(lerpColor(0x1a1a22, 0x9a7c55, dayFactor));
-    this.hemisphere.intensity = lerp(0.18, 0.98, dayFactor);
+    this.ambient.color.setHex(lerpColor(0x7088aa, 0xffe9c9, dayFactor));
+    this.ambient.intensity = lerp(0.22, 0.34, dayFactor);
+    this.hemisphere.color.setHex(lerpColor(0x6c8ab8, 0xd6e6ff, dayFactor));
+    this.hemisphere.groundColor.setHex(lerpColor(0x2a2a30, 0x9a7c55, dayFactor));
+    this.hemisphere.intensity = lerp(0.38, 0.98, dayFactor);
 
     if (this.scene.fog instanceof Fog) {
-      this.scene.fog.color.setHex(lerpColor(0x111824, 0xe0d4bf, Math.max(dayFactor, sunrise * 0.7, sunset * 0.7)));
-      this.scene.fog.near = lerp(35, this.config.fogNear, dayFactor);
-      this.scene.fog.far = lerp(150, this.config.fogFar, dayFactor);
+      this.scene.fog.color.setHex(lerpColor(0x1a2330, 0xe0d4bf, Math.max(dayFactor, sunrise * 0.7, sunset * 0.7)));
+      this.scene.fog.near = lerp(45, this.config.fogNear, dayFactor);
+      this.scene.fog.far = lerp(180, this.config.fogFar, dayFactor);
     }
     this.requestShadowRefresh();
   }

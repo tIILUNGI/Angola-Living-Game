@@ -2,6 +2,7 @@ import { ControlsHint } from '../interface/ControlsHint';
 import { PlayerHud } from '../interface/PlayerHud';
 import { SettingsMenu } from '../interface/SettingsMenu';
 import { PlayerNeeds } from '../player/PlayerNeeds';
+import { NightLights, createPrendaNightLights } from '../world/NightLights';
 import { FpsMonitor } from '../interface/FpsMonitor';
 import { PerfOverlay } from '../interface/PerfOverlay';
 import { MapController } from '../interface/map/MapController';
@@ -95,6 +96,7 @@ export class Game {
   private readonly perfOverlay: PerfOverlay;
   private readonly controlsHint: ControlsHint | null;
   private readonly playerNeeds: PlayerNeeds;
+  private readonly nightLights: NightLights;
   private readonly playerHud: PlayerHud;
   private readonly settingsMenu: SettingsMenu;
   private readonly player: PlayerController;
@@ -194,6 +196,8 @@ export class Game {
     this.controlsHint = null; // Replaced by Player HUD + Settings menu
     this.playerNeeds = new PlayerNeeds();
     this.playerHud = new PlayerHud(overlayRoot);
+    this.nightLights = new NightLights(createPrendaNightLights());
+    this.sceneManager.scene.add(this.nightLights.group);
     this.settingsMenu = new SettingsMenu(overlayRoot);
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && !this.settingsMenu.getOpen() && !this.map.isOpen && !this.wardrobe.isOpen() && !this.cantinaShop.isOpen() && !this.transitioning) {
@@ -420,6 +424,7 @@ export class Game {
     this.perfOverlay.dispose();
     this.controlsHint?.dispose();
     this.playerHud.dispose();
+    this.nightLights.dispose();
     this.settingsMenu.dispose();
     this.cantinaShop.dispose();
     this.buildingIndicators.dispose();
@@ -534,12 +539,15 @@ export class Game {
     const running = moving && this.player.input.isRunning();
     const resting = seated || inside;
     this.playerNeeds.update(deltaSeconds, { running, resting, moving });
-    this.sceneManager.lighting.tick(deltaSeconds, 1); // 1 real minute = 1 game hour
+    this.sceneManager.lighting.tick(deltaSeconds, 1.25); // 30min real = 24h jogo (75s por hora de jogo)
+    this.nightLights.setNightFactor(this.sceneManager.lighting.getNightFactor());
     const hour = this.sceneManager.lighting.getHour();
-    const hh = String(Math.floor(hour) % 24).padStart(2, '0');
+    const totalMinutes = Math.floor(((hour % 24) + 24) % 24 * 60);
+    const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
+    const mm = String(totalMinutes % 60).padStart(2, '0');
     const weatherLabel = hour >= 6 && hour < 10 ? 'Manhã fresca' : hour >= 10 && hour < 16 ? 'Sol quente' : hour >= 16 && hour < 18 ? 'Tarde seca' : hour >= 18 && hour < 19 ? 'Entardecer' : 'Noite calma';
     this.playerHud.update(this.playerNeeds.getState(), {
-      timeLabel: hh + ':00',
+      timeLabel: hh + ':' + mm,
       weatherLabel,
       locationLabel: inside ? (this.interiorController.getActive()?.definition.name ?? 'Interior') : 'Prenda, Luanda',
     });

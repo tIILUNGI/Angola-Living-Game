@@ -81,6 +81,7 @@ export class NPCManager {
   private readonly activityPoints: NPCActivityPoint[] = [];
   private readonly activityRegistry = new NPCActivityPointRegistry();
   private activityCooldown = 5;
+  private readonly nightDeactivated = new Set<string>();
 
   public constructor(options: NPCManagerOptions) {
     const density = options.density ?? options.config?.density ?? DEFAULT_NPC_CONFIGURATION.density;
@@ -183,6 +184,42 @@ export class NPCManager {
     this.updateActivities(dt, list);
     this.updateReactions(list, playerPosition);
     this.updateCommerce(dt, list, options?.timeOfDay ?? 'morning');
+    this.updateDayNightPopulation(list, options?.timeOfDay ?? 'morning', playerPosition);
+  }
+
+  private updateDayNightPopulation(list: readonly NPCController[], timeOfDay: 'morning' | 'afternoon' | 'dusk' | 'night', playerPosition: { x: number; z: number }): void {
+    const sleepSq = this.config.sleepRadius * this.config.sleepRadius;
+    const night = timeOfDay === 'night';
+    const dusk = timeOfDay === 'dusk';
+    for (const npc of list) {
+      const pos = npc.getPosition();
+      const d2 = (pos.x - playerPosition.x) * (pos.x - playerPosition.x) + (pos.z - playerPosition.z) * (pos.z - playerPosition.z);
+      const far = d2 > sleepSq;
+      const role = npc.getRole();
+      const essentialNight = role === 'vendor' || role === 'worker' || role === 'visitor';
+      const keepAtNight = essentialNight ? (this.hash01(npc.id) < 0.55) : (this.hash01(npc.id) < 0.2);
+      const keepAtDusk = essentialNight ? (this.hash01(npc.id) < 0.75) : (this.hash01(npc.id) < 0.55);
+      const shouldRest = (night && !keepAtNight) || (dusk && !keepAtDusk);
+
+      if (shouldRest) {
+        // Do not disappear in front of player: only deactivate when far and not busy.
+        if (far && npc.isActive() && !npc.isTalking() && !npc.isInQueue() && !npc.isDoingActivity() && !npc.getGroupId()) {
+          npc.setActive(false);
+          this.nightDeactivated.add(npc.id);
+        }
+      } else {
+        if (!npc.isActive() && this.nightDeactivated.has(npc.id)) {
+          npc.setActive(true);
+          this.nightDeactivated.delete(npc.id);
+        }
+      }
+    }
+  }
+
+  private hash01(id: string): number {
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+    return ((h >>> 0) % 1000) / 1000;
   }
 
   private updateQueues(dt: number, list: readonly NPCController[]): void {
