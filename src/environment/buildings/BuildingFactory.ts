@@ -132,6 +132,8 @@ interface BuildContext {
   readonly frame: ReturnType<MaterialLibrary['get']>;
   readonly glass: ReturnType<MaterialLibrary['get']>;
   readonly glassLight: ReturnType<MaterialLibrary['get']>;
+  readonly glassNight: ReturnType<MaterialLibrary['get']>;
+  readonly glassOff: ReturnType<MaterialLibrary['get']>;
   readonly metalDark: ReturnType<MaterialLibrary['get']>;
 }
 
@@ -182,6 +184,8 @@ export class BuildingFactory {
       frame: this.materials.get(def.frame),
       glass: this.materials.get('glass'),
       glassLight: this.materials.get('glass-light'),
+    glassNight: this.materials.get('glass-night'),
+    glassOff: this.materials.get('glass-off'),
       metalDark: this.materials.get('metal-dark'),
     };
 
@@ -670,7 +674,9 @@ export class BuildingFactory {
     const hh = height / 2;
 
     // Glass pane sits just in front of the wall plane, behind the frame.
-    b.addBox(c.glass, width, height, 0.035, 0, 0, 0.028, { parent, uvTile: 1.2 });
+    const lit = (((Math.floor(along * 10 + centerY * 13 + (side === 'front' ? 1 : side === 'back' ? 2 : side === 'east' ? 3 : 4) * 7) >>> 0) % 100) < 55);
+    const glassMat = lit ? c.glassNight : c.glassOff;
+    b.addBox(glassMat, width, height, 0.035, 0, 0, 0.028, { parent, uvTile: 1.2 });
 
     // Outer frame with real depth (protrudes 12 cm).
     const frameT = 0.075;

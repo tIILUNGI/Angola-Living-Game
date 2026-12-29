@@ -180,6 +180,11 @@ export class CameraController {
     return this.occluded;
   }
 
+  public setSensitivity(multiplier: number): void {
+    const base = 0.0022;
+    (this.config as any).sensitivity = base * Math.max(0.2, Math.min(3, multiplier));
+  }
+
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {

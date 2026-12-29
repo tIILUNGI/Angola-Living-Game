@@ -146,4 +146,41 @@ export const PRENDA_NPC_DEFINITIONS: readonly NPCDefinition[] = [
     spawn: { id: 'rua-6', name: 'Rua Eng. Francisco Sales de Lemos', x: -30, z: -90, facingYaw: Math.PI, wanderRadius: 14, canSit: false },
     appearance: { skinColor: 0x664737, shirtColor: 0x6f8a4a, pantsColor: 0x3c4657, shoesColor: 0x5a4a3a, hairColor: 0x181615, hairStyle: 'buzz', accessory: 'cap', accentColor: 0x4a5a3a },
   },
+  // Nightlife / night characters (adults)
+  {
+    id: 'npc-noite-1', name: 'Késia', role: 'visitor', ageGroup: 'adult',
+    spawn: { id: 'noite-1', name: 'Rua dos Sertanejos', x: -58, z: 34, facingYaw: Math.PI/2, wanderRadius: 6, canSit: false },
+    appearance: { skinColor: 0x7a533d, shirtColor: 0xc94a7a, pantsColor: 0x2a2230, shoesColor: 0x1f1a1a, hairColor: 0x1a1412, hairStyle: 'afro', accentColor: 0xd8b06a },
+    personality: { sociability: 0.8, movement: 0.35, talkativeness: 0.8, sitsOften: 0.1, commerceInterest: 0.2, curiosity: 0.6, environmentAttention: 0.9 }
+  },
+  {
+    id: 'npc-noite-2', name: 'Marta', role: 'visitor', ageGroup: 'adult',
+    spawn: { id: 'noite-2', name: 'Rua dos Sertanejos', x: -62, z: 40, facingYaw: -Math.PI/2, wanderRadius: 5, canSit: false },
+    appearance: { skinColor: 0x8b654f, shirtColor: 0x7a2f5a, pantsColor: 0x1f1f28, shoesColor: 0x2a2222, hairColor: 0x2a1f1d, hairStyle: 'short', accentColor: 0xe0c080 },
+    personality: { sociability: 0.75, movement: 0.3, talkativeness: 0.75, sitsOften: 0.1, commerceInterest: 0.2, curiosity: 0.5, environmentAttention: 0.9 }
+  },
+  {
+    id: 'npc-noite-3', name: 'Paulo', role: 'resident', ageGroup: 'adult',
+    spawn: { id: 'noite-3', name: 'Beco lateral', x: -88, z: -10, facingYaw: 0, wanderRadius: 4, canSit: false },
+    appearance: { skinColor: 0x5a3f31, shirtColor: 0x2f3440, pantsColor: 0x3a3a3a, shoesColor: 0x1e1e1e, hairColor: 0x121110, hairStyle: 'buzz' },
+    personality: { sociability: 0.55, movement: 0.2, talkativeness: 0.5, sitsOften: 0.2, commerceInterest: 0.1, curiosity: 0.4, environmentAttention: 0.8 }
+  },
+  {
+    id: 'npc-noite-4', name: 'Zeca', role: 'resident', ageGroup: 'adult',
+    spawn: { id: 'noite-4', name: 'Beco lateral', x: -92, z: -14, facingYaw: Math.PI/3, wanderRadius: 4, canSit: false },
+    appearance: { skinColor: 0x6b4b39, shirtColor: 0x5a4a3a, pantsColor: 0x2f2f33, shoesColor: 0x242424, hairColor: 0x171514, hairStyle: 'short', accessory: 'cap', accentColor: 0x3a3a3a },
+    personality: { sociability: 0.5, movement: 0.2, talkativeness: 0.45, sitsOften: 0.2, commerceInterest: 0.1, curiosity: 0.4, environmentAttention: 0.8 }
+  },
+  {
+    id: 'npc-noite-5', name: 'Nando', role: 'resident', ageGroup: 'young',
+    spawn: { id: 'noite-5', name: 'Curva escura', x: 35, z: -70, facingYaw: Math.PI, wanderRadius: 5, canSit: false },
+    appearance: { skinColor: 0x704f3b, shirtColor: 0x1f2a33, pantsColor: 0x2c2c2c, shoesColor: 0x111111, hairColor: 0x111111, hairStyle: 'afro' },
+    personality: { sociability: 0.4, movement: 0.25, talkativeness: 0.35, sitsOften: 0.1, commerceInterest: 0.05, curiosity: 0.35, environmentAttention: 0.9 }
+  },
+  {
+    id: 'npc-noite-6', name: 'Tino', role: 'resident', ageGroup: 'young',
+    spawn: { id: 'noite-6', name: 'Curva escura', x: 39, z: -74, facingYaw: Math.PI/2, wanderRadius: 5, canSit: false },
+    appearance: { skinColor: 0x5e4334, shirtColor: 0x3a2e2a, pantsColor: 0x1e2430, shoesColor: 0x1a1a1a, hairColor: 0x141312, hairStyle: 'buzz', accessory: 'cap', accentColor: 0x222222 },
+    personality: { sociability: 0.35, movement: 0.25, talkativeness: 0.3, sitsOften: 0.1, commerceInterest: 0.05, curiosity: 0.35, environmentAttention: 0.9 }
+  }
 ];

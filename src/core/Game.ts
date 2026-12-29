@@ -2,7 +2,9 @@ import { ControlsHint } from '../interface/ControlsHint';
 import { PlayerHud } from '../interface/PlayerHud';
 import { SettingsMenu } from '../interface/SettingsMenu';
 import { PlayerNeeds } from '../player/PlayerNeeds';
+import { loadGameSettings, saveGameSettings, type GameSettingsState } from './GameSettings';
 import { NightLights, createPrendaNightLights } from '../world/NightLights';
+import { StreetLamps, createPrendaStreetLamps } from '../world/StreetLamps';
 import { FpsMonitor } from '../interface/FpsMonitor';
 import { PerfOverlay } from '../interface/PerfOverlay';
 import { MapController } from '../interface/map/MapController';
@@ -97,6 +99,9 @@ export class Game {
   private readonly controlsHint: ControlsHint | null;
   private readonly playerNeeds: PlayerNeeds;
   private readonly nightLights: NightLights;
+  private readonly streetLamps: StreetLamps;
+  private gameSettings: GameSettingsState;
+  private nightApproachCooldown = 8;
   private readonly playerHud: PlayerHud;
   private readonly settingsMenu: SettingsMenu;
   private readonly player: PlayerController;
@@ -196,9 +201,19 @@ export class Game {
     this.controlsHint = null; // Replaced by Player HUD + Settings menu
     this.playerNeeds = new PlayerNeeds();
     this.playerHud = new PlayerHud(overlayRoot);
+    this.gameSettings = loadGameSettings();
     this.nightLights = new NightLights(createPrendaNightLights());
     this.sceneManager.scene.add(this.nightLights.group);
-    this.settingsMenu = new SettingsMenu(overlayRoot);
+    this.streetLamps = new StreetLamps(createPrendaStreetLamps());
+    this.sceneManager.scene.add(this.streetLamps.group);
+    this.settingsMenu = new SettingsMenu(overlayRoot, {
+      initial: this.gameSettings,
+      onChange: (next) => this.applyGameSettings(next),
+    });
+    this.applyGameSettings(this.gameSettings);
+    const unlockAudio = () => { this.ensureAudio(); window.removeEventListener('pointerdown', unlockAudio); window.removeEventListener('keydown', unlockAudio); };
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Escape' && !this.settingsMenu.getOpen() && !this.map.isOpen && !this.wardrobe.isOpen() && !this.cantinaShop.isOpen() && !this.transitioning) {
         this.settingsMenu.open();
@@ -410,6 +425,92 @@ export class Game {
     this.inspectCamera = null;
   }
 
+  private applyGameSettings(next: GameSettingsState): void {
+    this.gameSettings = { ...next };
+    saveGameSettings(this.gameSettings);
+    // Brightness/luminosity (real visual effect)
+    this.sceneManager.renderer.toneMappingExposure = this.gameSettings.brightness;
+    // Quality
+    this.sceneManager.applyQuality(this.gameSettings.quality);
+    // Camera sensitivity
+    this.cameraController.setSensitivity(this.gameSettings.cameraSensitivity);
+    // FPS overlay visibility if present
+    if (this.perfOverlay) this.perfOverlay.setVisible(this.gameSettings.showFps);
+    // Audio master gain (real, even if no sources yet; avoids decorative control)
+    this.applyAudioSettings();
+  }
+
+  private ensureAudio(): void {
+    const w = window as any;
+    if (w.__angolaAudio?.ctx) { this.applyAudioSettings(); return; }
+    const Ctx = (window.AudioContext || (window as any).webkitAudioContext);
+    if (!Ctx) return;
+    const ctx: AudioContext = new Ctx();
+    const master = ctx.createGain();
+    const ambient = ctx.createGain();
+    const music = ctx.createGain();
+    const sfx = ctx.createGain();
+    ambient.connect(master); music.connect(master); sfx.connect(master); master.connect(ctx.destination);
+    // Low ambient hum so volume controls have immediate real effect.
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < data.length; i++) { last = (last + (Math.random() * 2 - 1)) * 0.98; data[i] = last * 0.25; }
+    const src = ctx.createBufferSource();
+    src.buffer = buffer; src.loop = true;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+    src.connect(lp); lp.connect(ambient); src.start();
+    w.__angolaAudio = { ctx, master, ambient, music, sfx };
+    this.applyAudioSettings();
+  }
+
+  private updateNightApproaches(dt: number, playerPos: { x: number; z: number }): void {
+    this.nightApproachCooldown -= dt;
+    if (this.nightApproachCooldown > 0) return;
+    const tod = this.sceneManager.lighting.getTimeOfDay();
+    if (tod !== 'night' && tod !== 'dusk') return;
+    const near = (this.npcs as any).registry?.list?.() ?? [];
+    for (const npc of near) {
+      if (!npc.isActive?.() || !npc.id?.includes('noite')) continue;
+      const p = npc.getPosition();
+      const d = Math.hypot(p.x - playerPos.x, p.z - playerPos.z);
+      if (d > 4.5) continue;
+
+      const hostile = npc.id === 'npc-noite-5' || npc.id === 'npc-noite-6';
+      const line = hostile
+        ? (npc.id === 'npc-noite-5' ? 'Nando: "Ei, mano... para aí um pouco."' : 'Tino: "Tás a andar muito sozinho aqui, kota."')
+        : (npc.id === 'npc-noite-1' ? 'Késia: "Boa noite, mô pai. Tá tudo bem?"' : npc.id === 'npc-noite-2' ? 'Marta: "Boa noite. Vais passar por aqui?"' : 'Alguém te observa na rua.');
+      this.showTransientPrompt(line, 2600);
+      this.nightApproachCooldown = 18 + Math.random() * 10;
+      // simple hostile consequence: small energy/health pressure and push-away feel by prompt only
+      if (hostile && d < 2.8) {
+        this.playerNeeds.update(30, { running: false, resting: false, moving: false });
+        this.showTransientPrompt('Sentiste perigo no beco. Afasta-te para uma zona mais iluminada.', 2600);
+        this.nightApproachCooldown = 25;
+      }
+      return;
+    }
+  }
+
+  private updateWindowLights(nightFactor: number): void {
+    try {
+      const lit = this.world.materials.get('glass-night' as any);
+      const off = this.world.materials.get('glass-off' as any);
+      if (lit) { lit.emissiveIntensity = 0.02 + nightFactor * 1.25; }
+      if (off) { off.emissiveIntensity = 0.02 + nightFactor * 0.06; }
+    } catch { /* ignore */ }
+  }
+
+  private applyAudioSettings(): void {
+    const g = (window as any).__angolaAudio as { ctx?: AudioContext; master?: GainNode; ambient?: GainNode; sfx?: GainNode; music?: GainNode } | undefined;
+    if (!g?.master) return;
+    const master = this.gameSettings.masterVolume;
+    g.master.gain.value = master;
+    if (g.music) g.music.gain.value = master * this.gameSettings.musicVolume;
+    if (g.sfx) g.sfx.gain.value = master * this.gameSettings.sfxVolume;
+    if (g.ambient) g.ambient.gain.value = master * this.gameSettings.ambientVolume;
+  }
+
   public dispose(): void {
     if (this.disposed) {
       return;
@@ -425,6 +526,7 @@ export class Game {
     this.controlsHint?.dispose();
     this.playerHud.dispose();
     this.nightLights.dispose();
+    this.streetLamps.dispose();
     this.settingsMenu.dispose();
     this.cantinaShop.dispose();
     this.buildingIndicators.dispose();
@@ -540,7 +642,10 @@ export class Game {
     const resting = seated || inside;
     this.playerNeeds.update(deltaSeconds, { running, resting, moving });
     this.sceneManager.lighting.tick(deltaSeconds, 1.25); // 30min real = 24h jogo (75s por hora de jogo)
-    this.nightLights.setNightFactor(this.sceneManager.lighting.getNightFactor());
+    const nightFactor = this.sceneManager.lighting.getNightFactor();
+    this.nightLights.setNightFactor(nightFactor);
+    this.streetLamps.setNightFactor(nightFactor);
+    this.updateWindowLights(nightFactor);
     const hour = this.sceneManager.lighting.getHour();
     const totalMinutes = Math.floor(((hour % 24) + 24) % 24 * 60);
     const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
@@ -552,6 +657,7 @@ export class Game {
       locationLabel: inside ? (this.interiorController.getActive()?.definition.name ?? 'Interior') : 'Prenda, Luanda',
     });
     this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, { paused: inside, timeOfDay: this.sceneManager.lighting.getTimeOfDay() });
+    this.updateNightApproaches(deltaSeconds, pos);
 
     // Interior exit/furniture prompts vs. world prompts and navigation.
     if (inside) {

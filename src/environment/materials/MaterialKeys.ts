@@ -30,6 +30,8 @@ export type MaterialKey =
   | FabricKey
   | 'glass'
   | 'glass-light'
+  | 'glass-night'
+  | 'glass-off'
   | 'metal-dark'
   | 'metal-green'
   | 'metal-rust'
@@ -97,6 +99,8 @@ export const ALL_MATERIAL_KEYS: readonly MaterialKey[] = [
   'fabric-cream',
   'glass',
   'glass-light',
+  'glass-night',
+  'glass-off',
   'metal-dark',
   'metal-green',
   'metal-rust',

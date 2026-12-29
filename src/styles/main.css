@@ -413,3 +413,11 @@ body {
 .settings-row{display:flex;justify-content:space-between;gap:16px;padding:6px 0;font-size:14px}
 .settings-row span:first-child{font-weight:600}
 .settings-note{margin-top:12px;font-size:12px;opacity:.75}
+
+.settings-gear{position:fixed;top:14px;left:244px;z-index:45;width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(20,18,16,.62);color:#f3efe8;font-size:18px;cursor:pointer;backdrop-filter:blur(4px)}
+.settings-gear:hover{background:rgba(50,45,40,.85)}
+.settings-row--slider input[type=range]{width:160px}
+.settings-row--slider select{padding:4px 6px;border-radius:6px}
+.settings-val{min-width:52px;text-align:right;opacity:.85;font-variant-numeric:tabular-nums}
+.settings-menu__footer{margin-top:14px;display:flex;justify-content:flex-end}
+.settings-menu__reset{border:1px solid #b9a88f;background:#efe6d6;padding:8px 10px;border-radius:8px;cursor:pointer}

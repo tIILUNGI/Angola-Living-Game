@@ -416,6 +416,8 @@ const MATERIAL_SPECS: Readonly<Record<MaterialKey, MaterialSpec>> = {
   'fabric-cream': { color: 0xd9c8a5, roughness: 0.93, metalness: 0, pattern: 'fabric', side: 'double' },
   glass: { color: 0xffffff, roughness: 0.2, metalness: 0.08, pattern: 'glass', emissive: 0x1c2d38, emissiveIntensity: 0.35 },
   'glass-light': { color: 0xe2edf0, roughness: 0.16, metalness: 0.06, pattern: 'glass', emissive: 0x263c48, emissiveIntensity: 0.3 },
+  'glass-night': { color: 0xfff2cf, roughness: 0.18, metalness: 0.05, pattern: 'glass', emissive: 0xffc96a, emissiveIntensity: 0.0 },
+  'glass-off': { color: 0x8fa0a8, roughness: 0.28, metalness: 0.04, pattern: 'glass', emissive: 0x0f1418, emissiveIntensity: 0.05 },
   'metal-dark': { color: 0x2e3133, roughness: 0.58, metalness: 0.42, pattern: 'metal' },
   'metal-green': { color: 0x345345, roughness: 0.58, metalness: 0.35, pattern: 'metal' },
   'metal-rust': { color: 0x84503a, roughness: 0.86, metalness: 0.18, pattern: 'metal' },

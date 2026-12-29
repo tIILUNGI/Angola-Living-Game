@@ -191,18 +191,24 @@ export class NPCManager {
     const sleepSq = this.config.sleepRadius * this.config.sleepRadius;
     const night = timeOfDay === 'night';
     const dusk = timeOfDay === 'dusk';
+    const day = timeOfDay === 'morning' || timeOfDay === 'afternoon';
     for (const npc of list) {
       const pos = npc.getPosition();
       const d2 = (pos.x - playerPosition.x) * (pos.x - playerPosition.x) + (pos.z - playerPosition.z) * (pos.z - playerPosition.z);
       const far = d2 > sleepSq;
       const role = npc.getRole();
-      const essentialNight = role === 'vendor' || role === 'worker' || role === 'visitor';
-      const keepAtNight = essentialNight ? (this.hash01(npc.id) < 0.55) : (this.hash01(npc.id) < 0.2);
-      const keepAtDusk = essentialNight ? (this.hash01(npc.id) < 0.75) : (this.hash01(npc.id) < 0.55);
-      const shouldRest = (night && !keepAtNight) || (dusk && !keepAtDusk);
+      const isNightLife = npc.id.includes('noite');
+      const r = this.hash01(npc.id);
+      let shouldRest = false;
+      if (isNightLife) {
+        shouldRest = day ? true : (dusk ? r > 0.75 : r > 0.95);
+      } else {
+        const essentialNight = role === 'vendor' || role === 'worker' || role === 'visitor';
+        const keep = night ? (essentialNight ? 0.55 : 0.2) : (dusk ? (essentialNight ? 0.75 : 0.55) : 1.0);
+        shouldRest = r > keep;
+      }
 
       if (shouldRest) {
-        // Do not disappear in front of player: only deactivate when far and not busy.
         if (far && npc.isActive() && !npc.isTalking() && !npc.isInQueue() && !npc.isDoingActivity() && !npc.getGroupId()) {
           npc.setActive(false);
           this.nightDeactivated.add(npc.id);
