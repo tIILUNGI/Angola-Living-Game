@@ -5,7 +5,7 @@ import type { NPCConfiguration } from './NPCConfiguration';
 import { NPCMovement } from './NPCMovement';
 import { NPCStateMachine, pickNextNpcState } from './NPCStateMachine';
 import { NPCRig, type NPCSharedResources } from './NPCRig';
-import type { NPCBehaviorState, NPCDefinition, DayPeriod } from './NPCTypes';
+import { resolvePersonality, type NPCBehaviorState, type NPCDefinition, type DayPeriod, type ResolvedNPCPersonality } from './NPCTypes';
 import type { SeatRegistry, SeatPoint } from '../systems/SeatSystem';
 
 export interface NPCControllerContext {
@@ -207,9 +207,54 @@ export class NPCController {
     this.syncTransform();
     // LOD: far NPCs animate at lower rate
     if (!far || this.farAccumulator === 0) {
+      const animState = this.stateMachine.getState();
+      let lookYaw = 0;
+      let lookPitch = 0;
+      let gesture = 0;
+      let mood: 'neutral' | 'interested' | 'attentive' | 'conversing' | 'curious' | 'resting' | 'surprised' = 'neutral';
+      const dxp = ctx.playerPosition.x - this.movement.x;
+      const dzp = ctx.playerPosition.z - this.movement.z;
+      const playerDist = Math.hypot(dxp, dzp);
+      const toPlayerYaw = Math.atan2(dxp, dzp) - this.movement.facingYaw;
+      const norm = (a: number) => { let x = a; while (x > Math.PI) x -= Math.PI * 2; while (x < -Math.PI) x += Math.PI * 2; return x; };
+      const relYaw = norm(toPlayerYaw);
+      const personality = this.getPersonality();
+
+      if (animState === 'talking') {
+        mood = 'conversing';
+        gesture = 0.4 + personality.talkativeness * 0.4;
+        if (playerDist < 3.5) { lookYaw = clamp(relYaw, -1.0, 1.0); lookPitch = -0.02; }
+      } else if (animState === 'observing') {
+        mood = 'curious';
+        gesture = 0.1;
+        if (playerDist < 8 && Math.abs(relYaw) < 1.4 && personality.environmentAttention > 0.25) {
+          lookYaw = clamp(relYaw, -1.0, 1.0) * (0.5 + personality.curiosity * 0.5);
+          lookPitch = -0.03;
+          if (playerDist < 2.5) mood = 'attentive';
+        }
+      } else if (animState === 'waiting' || animState === 'queueing') {
+        mood = playerDist < 2.2 ? 'attentive' : 'neutral';
+        if (playerDist < 4 && Math.abs(relYaw) < 1.2) { lookYaw = clamp(relYaw, -0.8, 0.8) * 0.6; }
+      } else if (animState === 'shopping') {
+        mood = 'interested';
+        gesture = 0.2;
+      } else if (animState === 'sitting') {
+        mood = 'resting';
+        if (playerDist < 4 && Math.abs(relYaw) < 1.2) { lookYaw = clamp(relYaw, -0.9, 0.9) * 0.5; }
+      } else if ((animState === 'idle' || animState === 'wandering') && playerDist < 3.0 && Math.abs(relYaw) < 1.0) {
+        if (personality.curiosity > 0.45 || personality.environmentAttention > 0.5) {
+          lookYaw = clamp(relYaw, -0.7, 0.7) * (0.4 + personality.curiosity * 0.4);
+          mood = playerDist < 1.8 ? 'attentive' : 'interested';
+        }
+      }
+
       this.animation.update(Math.min(dt, 0.05), {
         horizontalSpeed: this.movement.horizontalSpeed,
-        state: this.stateMachine.getState(),
+        state: animState,
+        mood,
+        lookYaw,
+        lookPitch,
+        gesture,
       });
     }
   }
@@ -244,15 +289,8 @@ export class NPCController {
     return this.def.role ?? 'resident';
   }
 
-  public getPersonality() {
-    return {
-      sociability: this.def.personality?.sociability ?? 0.5,
-      movement: this.def.personality?.movement ?? 0.6,
-      talkativeness: this.def.personality?.talkativeness ?? 0.5,
-      sitsOften: this.def.personality?.sitsOften ?? 0.2,
-      commerceInterest: this.def.personality?.commerceInterest ?? (this.getRole() === 'customer' ? 0.8 : 0.25),
-      preferredZones: this.def.personality?.preferredZones ?? [],
-    };
+  public getPersonality(): ResolvedNPCPersonality {
+    return resolvePersonality(this.def.personality, this.def.role);
   }
 
   public canDoCommerce(): boolean {

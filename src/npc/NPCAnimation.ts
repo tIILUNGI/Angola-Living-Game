@@ -1,13 +1,23 @@
-﻿import type { NPCBehaviorState } from './NPCTypes';
+﻿import type { NPCBehaviorState, NPCMood } from './NPCTypes';
 import type { NPCRig } from './NPCRig';
 
 export interface NPCAnimationMetrics {
   readonly horizontalSpeed: number;
   readonly state: NPCBehaviorState;
+  readonly mood?: NPCMood;
+  /** Local head look yaw offset (radians), already relative to body facing. */
+  readonly lookYaw?: number;
+  /** Local head look pitch offset (radians). */
+  readonly lookPitch?: number;
+  /** 0-1 extra gesture emphasis. */
+  readonly gesture?: number;
 }
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
+}
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
 }
 
 export class NPCAnimation {
@@ -16,6 +26,9 @@ export class NPCAnimation {
   private idlePhase = Math.random() * Math.PI * 2;
   private blend = 0;
   private gesturePhase = Math.random() * Math.PI * 2;
+  private lookYaw = 0;
+  private lookPitch = 0;
+  private gestureAmt = 0;
 
   public constructor(rig: NPCRig) {
     this.rig = rig;
@@ -42,6 +55,13 @@ export class NPCAnimation {
     const counter = Math.sin(this.phase) * 0.32 * walk;
     const bob = Math.abs(Math.sin(this.phase * 2)) * 0.018 * walk;
     const breathe = Math.sin(this.idlePhase) * 0.012;
+    const lookTargetYaw = clamp(metrics.lookYaw ?? 0, -1.1, 1.1);
+    const lookTargetPitch = clamp(metrics.lookPitch ?? 0, -0.45, 0.45);
+    const gestureTarget = clamp01(metrics.gesture ?? 0);
+    const lookK = 1 - Math.exp(-6 * d);
+    this.lookYaw += (lookTargetYaw - this.lookYaw) * lookK;
+    this.lookPitch += (lookTargetPitch - this.lookPitch) * lookK;
+    this.gestureAmt += (gestureTarget - this.gestureAmt) * lookK;
 
     // Reset base pose
     this.rig.setPoseOffsetY(bob);
@@ -68,27 +88,30 @@ export class NPCAnimation {
       this.rig.forearmL.rotation.x = -0.35;
       this.rig.forearmR.rotation.x = -0.35;
       this.rig.torso.rotation.x = -0.06 + breathe * 0.3;
-      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.35) * 0.18;
-      this.rig.head.rotation.x = Math.sin(this.idlePhase * 0.2) * 0.03;
+      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.35) * 0.18 + this.lookYaw * 0.5;
+      this.rig.head.rotation.x = Math.sin(this.idlePhase * 0.2) * 0.03 + this.lookPitch * 0.4;
+      this.rig.torso.rotation.y += this.lookYaw * 0.08;
       return;
     }
 
     if (metrics.state === 'talking') {
       const talk = Math.sin(this.gesturePhase * 2.2);
-      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.5) * 0.2;
-      this.rig.head.rotation.x = -0.02 + Math.sin(this.idlePhase * 0.8) * 0.03;
-      this.rig.torso.rotation.y = Math.sin(this.gesturePhase * 0.6) * 0.06;
-      this.rig.armL.rotation.x = -0.35;
-      this.rig.armR.rotation.x = -0.45 + talk * 0.12;
+      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.5) * 0.2 + this.lookYaw * 0.6;
+      this.rig.head.rotation.x = -0.02 + Math.sin(this.idlePhase * 0.8) * 0.03 + this.lookPitch * 0.4;
+      this.rig.torso.rotation.y = Math.sin(this.gesturePhase * 0.6) * 0.06 + this.lookYaw * 0.12;
+      this.rig.armL.rotation.x = -0.35 - this.gestureAmt * 0.05;
+      this.rig.armR.rotation.x = -0.45 + talk * (0.12 + this.gestureAmt * 0.08);
       this.rig.armR.rotation.z = -0.12;
       this.rig.forearmL.rotation.x = -0.55;
-      this.rig.forearmR.rotation.x = -0.65 + Math.max(0, talk) * 0.25;
+      this.rig.forearmR.rotation.x = -0.65 + Math.max(0, talk) * (0.25 + this.gestureAmt * 0.1);
       return;
     }
 
     if (metrics.state === 'queueing') {
-      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.25) * 0.12;
+      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.25) * 0.12 + this.lookYaw * 0.4;
+      this.rig.head.rotation.x = this.lookPitch * 0.3;
       this.rig.torso.rotation.x = 0.01 + breathe * 0.15;
+      this.rig.torso.rotation.y += this.lookYaw * 0.05;
       this.rig.armL.rotation.x = -0.12;
       this.rig.armR.rotation.x = -0.12;
       this.rig.forearmL.rotation.x = -0.28;
@@ -98,8 +121,8 @@ export class NPCAnimation {
 
     if (metrics.state === 'shopping') {
       const pick = Math.sin(this.gesturePhase * 1.8);
-      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.4) * 0.18;
-      this.rig.head.rotation.x = 0.08;
+      this.rig.head.rotation.y = Math.sin(this.idlePhase * 0.4) * 0.18 + this.lookYaw * 0.35;
+      this.rig.head.rotation.x = 0.08 + this.lookPitch * 0.3;
       this.rig.torso.rotation.x = 0.04;
       this.rig.armR.rotation.x = -0.55 + pick * 0.1;
       this.rig.forearmR.rotation.x = -0.75;
@@ -142,6 +165,16 @@ export class NPCAnimation {
       this.rig.head.rotation.x = Math.sin(this.idlePhase * 0.22) * 0.03 * (1 - walk);
       this.rig.armL.rotation.z = 0.02 * (1 - walk);
       this.rig.armR.rotation.z = -0.02 * (1 - walk);
+    }
+
+    // Contextual look overlay (smoothed). Applied to non-sitting states.
+    const lookMul = metrics.state === 'observing' ? 1.0 : 0.7;
+    this.rig.head.rotation.y += this.lookYaw * lookMul;
+    this.rig.head.rotation.x += this.lookPitch * lookMul;
+    this.rig.torso.rotation.y += this.lookYaw * 0.08 * lookMul;
+    if (this.gestureAmt > 0.01 && (metrics.state === 'waiting' || metrics.state === 'idle')) {
+      this.rig.armR.rotation.x += -0.08 * this.gestureAmt;
+      this.rig.forearmR.rotation.x += -0.12 * this.gestureAmt;
     }
   }
 }
