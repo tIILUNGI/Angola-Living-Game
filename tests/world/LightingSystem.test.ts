@@ -9,19 +9,21 @@ function fakeRenderer() {
 }
 
 describe('LightingSystem day/night hook', () => {
-  it('cycles time of day and keeps the selected phase', () => {
+  it('starts at hour 0 (night) and cycles time of day phases', () => {
     const scene = new Scene();
     const lighting = new LightingSystem(scene, fakeRenderer());
 
-    expect(lighting.getTimeOfDay()).toBe('afternoon');
-    expect(lighting.advanceTimeOfDay()).toBe('dusk');
-    expect(lighting.getTimeOfDay()).toBe('dusk');
-    expect(lighting.advanceTimeOfDay()).toBe('night');
-    expect(lighting.advanceTimeOfDay()).toBe('morning');
-    expect(lighting.advanceTimeOfDay()).toBe('afternoon');
-
-    lighting.setTimeOfDay('night');
+    expect(lighting.getHour()).toBe(0);
     expect(lighting.getTimeOfDay()).toBe('night');
+    expect(lighting.advanceTimeOfDay()).toBe('morning');
+    expect(lighting.getTimeOfDay()).toBe('morning');
+    expect(lighting.advanceTimeOfDay()).toBe('afternoon');
+    expect(lighting.advanceTimeOfDay()).toBe('dusk');
+    expect(lighting.advanceTimeOfDay()).toBe('night');
+
+    lighting.setTimeOfDay('afternoon');
+    expect(lighting.getTimeOfDay()).toBe('afternoon');
+    expect(lighting.getHour()).toBe(14);
 
     lighting.dispose();
   });

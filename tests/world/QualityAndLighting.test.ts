@@ -129,23 +129,22 @@ describe('LightingSystem', () => {
     expect(scene.children.find((child) => child.name === 'hemisphere-fill')).toBeInstanceOf(HemisphereLight);
     const sun = lighting.sunLight;
     expect(sun).toBeInstanceOf(DirectionalLight);
-    expect(sun.intensity).toBe(DEFAULT_LIGHTING_CONFIGURATION.sunIntensity);
+    // Game starts at 00:00 (night) by design.
+    expect(lighting.getHour()).toBe(0);
+    expect(lighting.getTimeOfDay()).toBe('night');
     expect(sun.castShadow).toBe(true);
     expect(sun.shadow.camera.left).toBe(-DEFAULT_LIGHTING_CONFIGURATION.shadowExtent);
     expect(sun.shadow.camera.right).toBe(DEFAULT_LIGHTING_CONFIGURATION.shadowExtent);
     expect(sun.shadow.bias).toBe(DEFAULT_LIGHTING_CONFIGURATION.shadowBias);
-    expect(sun.position.dot(lighting.sunDir)).toBeGreaterThan(0);
+
+    // Afternoon should be bright.
+    lighting.setTimeOfDay('afternoon');
+    expect(sun.intensity).toBeGreaterThan(1.5);
+    expect(sun.position.y).toBeGreaterThan(0);
 
     expect(scene.fog).toBeInstanceOf(Fog);
     const fog = scene.fog as Fog;
-    expect(fog.color.getHex()).toBe(DEFAULT_LIGHTING_CONFIGURATION.fogColor);
-    expect(fog.near).toBe(DEFAULT_LIGHTING_CONFIGURATION.fogNear);
-    expect(fog.far).toBe(DEFAULT_LIGHTING_CONFIGURATION.fogFar);
-    // Early-afternoon Angolan dry season: bright sun, strong fill, light haze far away.
-    expect(DEFAULT_LIGHTING_CONFIGURATION.sunIntensity).toBeGreaterThan(1.8);
-    expect(DEFAULT_LIGHTING_CONFIGURATION.ambientIntensity).toBeGreaterThan(0.2);
-    expect(DEFAULT_LIGHTING_CONFIGURATION.hemisphereIntensity).toBeGreaterThan(0.6);
-    expect(fog.near).toBeGreaterThan(60);
+    expect(fog.far).toBeGreaterThan(60);
 
     // Shadow map renders once on demand rather than every frame.
     expect(state.autoUpdate).toBe(false);

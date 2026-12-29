@@ -482,15 +482,6 @@ export class Game {
     };
   }
 
-  private getTimeLabel(timeOfDay: 'morning' | 'afternoon' | 'dusk' | 'night'): string {
-    switch (timeOfDay) {
-      case 'morning': return 'Manhã';
-      case 'afternoon': return 'Tarde';
-      case 'dusk': return 'Entardecer';
-      case 'night': return 'Noite';
-    }
-  }
-
   private applyQualitySettings(quality: GraphicsQuality): void {
     this.world.materials.setAnisotropy(quality.anisotropy);
   }
@@ -498,6 +489,7 @@ export class Game {
   private update(deltaSeconds: number): void {
     this.updatePerfOverlay(deltaSeconds);
     const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen();
+    this.cameraController.setEnabled(!modalOpen);
     // Modal UI (map, wardrobe) captures the keyboard: E/V are ignored while open.
     if (!modalOpen) {
       if (this.seatController.isSeated()) {
@@ -542,8 +534,13 @@ export class Game {
     const running = moving && this.player.input.isRunning();
     const resting = seated || inside;
     this.playerNeeds.update(deltaSeconds, { running, resting, moving });
+    this.sceneManager.lighting.tick(deltaSeconds, 1); // 1 real minute = 1 game hour
+    const hour = this.sceneManager.lighting.getHour();
+    const hh = String(Math.floor(hour) % 24).padStart(2, '0');
+    const weatherLabel = hour >= 6 && hour < 10 ? 'Manhã fresca' : hour >= 10 && hour < 16 ? 'Sol quente' : hour >= 16 && hour < 18 ? 'Tarde seca' : hour >= 18 && hour < 19 ? 'Entardecer' : 'Noite calma';
     this.playerHud.update(this.playerNeeds.getState(), {
-      timeLabel: this.getTimeLabel(this.sceneManager.lighting.getTimeOfDay()),
+      timeLabel: hh + ':00',
+      weatherLabel,
       locationLabel: inside ? (this.interiorController.getActive()?.definition.name ?? 'Interior') : 'Prenda, Luanda',
     });
     this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, { paused: inside, timeOfDay: this.sceneManager.lighting.getTimeOfDay() });

@@ -72,6 +72,19 @@ export type TimeOfDay = 'morning' | 'afternoon' | 'dusk' | 'night';
 /** Cycle order used when resting advances the day. */
 export const TIME_OF_DAY_ORDER: readonly TimeOfDay[] = ['morning', 'afternoon', 'dusk', 'night'];
 
+export function timeOfDayFromHour(hour: number): TimeOfDay {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 5 && h < 12) return 'morning';
+  if (h >= 12 && h < 17) return 'afternoon';
+  if (h >= 17 && h < 19) return 'dusk';
+  return 'night';
+}
+
+export function formatGameHour(hour: number): string {
+  const h = ((Math.floor(hour) % 24) + 24) % 24;
+  return String(h).padStart(2, '0') + ':00';
+}
+
 export const TIME_OF_DAY_LABELS: Record<TimeOfDay, string> = {
   morning: 'Manhã',
   afternoon: 'Tarde',
@@ -95,79 +108,16 @@ export interface TimeOfDayPreset {
   readonly fogColor: number;
 }
 
-const DAY_TIME_PRESETS: Record<TimeOfDay, TimeOfDayPreset> = {
-  morning: {
-    sunAzimuth: 1.3,
-    sunElevation: 0.48,
-    sunColor: 0xffe2b8,
-    sunIntensity: 2.15,
-    skyZenith: 0x3c86d6,
-    skyHorizon: 0xf2d8b8,
-    skyGround: 0xb8a17c,
-    ambientColor: 0xffe6c7,
-    ambientIntensity: 0.32,
-    hemisphereSky: 0xd6e6ff,
-    hemisphereGround: 0x9a7c55,
-    hemisphereIntensity: 0.9,
-    fogColor: 0xead7bd,
-  },
-  afternoon: {
-    sunAzimuth: DEFAULT_LIGHTING_CONFIGURATION.sunAzimuth,
-    sunElevation: DEFAULT_LIGHTING_CONFIGURATION.sunElevation,
-    sunColor: DEFAULT_LIGHTING_CONFIGURATION.sunColor,
-    sunIntensity: DEFAULT_LIGHTING_CONFIGURATION.sunIntensity,
-    skyZenith: DEFAULT_LIGHTING_CONFIGURATION.skyZenith,
-    skyHorizon: DEFAULT_LIGHTING_CONFIGURATION.skyHorizon,
-    skyGround: DEFAULT_LIGHTING_CONFIGURATION.skyGround,
-    ambientColor: DEFAULT_LIGHTING_CONFIGURATION.ambientColor,
-    ambientIntensity: DEFAULT_LIGHTING_CONFIGURATION.ambientIntensity,
-    hemisphereSky: DEFAULT_LIGHTING_CONFIGURATION.hemisphereSky,
-    hemisphereGround: DEFAULT_LIGHTING_CONFIGURATION.hemisphereGround,
-    hemisphereIntensity: DEFAULT_LIGHTING_CONFIGURATION.hemisphereIntensity,
-    fogColor: DEFAULT_LIGHTING_CONFIGURATION.fogColor,
-  },
-  dusk: {
-    sunAzimuth: 2.2,
-    sunElevation: 0.16,
-    sunColor: 0xff9d5c,
-    sunIntensity: 1.65,
-    skyZenith: 0x4a4f8a,
-    skyHorizon: 0xf29a5f,
-    skyGround: 0x6b5145,
-    ambientColor: 0xffb37a,
-    ambientIntensity: 0.27,
-    hemisphereSky: 0xf4b48a,
-    hemisphereGround: 0x5a4438,
-    hemisphereIntensity: 0.7,
-    fogColor: 0xe6a074,
-  },
-  night: {
-    sunAzimuth: 3.6,
-    sunElevation: 0.55,
-    sunColor: 0x9fb8ff,
-    sunIntensity: 0.48,
-    skyZenith: 0x070d22,
-    skyHorizon: 0x1b2740,
-    skyGround: 0x0d1119,
-    ambientColor: 0x5e74a8,
-    ambientIntensity: 0.22,
-    hemisphereSky: 0x22335c,
-    hemisphereGround: 0x141821,
-    hemisphereIntensity: 0.42,
-    fogColor: 0x141b2b,
-  },
-};
 
-/** Computes the unit vector pointing toward the sun from azimuth/elevation. */
 export function sunDirectionFromAngles(azimuth: number, elevation: number): Vector3 {
-  const cosElevation = Math.cos(elevation);
+  const cosEl = Math.cos(elevation);
+  // Direction points from scene toward the sun.
   return new Vector3(
-    Math.sin(azimuth) * cosElevation,
+    Math.sin(azimuth) * cosEl,
     Math.sin(elevation),
-    Math.cos(azimuth) * cosElevation,
+    Math.cos(azimuth) * cosEl,
   ).normalize();
 }
-
 const SKY_VERTEX_SHADER = /* glsl */ `
   varying vec3 vDirection;
   void main() {
@@ -229,7 +179,8 @@ export class LightingSystem {
   private readonly sun: DirectionalLight;
   private readonly sunDirection: Vector3;
   private readonly renderer: WebGLRenderer;
-  private timeOfDay: TimeOfDay = 'afternoon';
+  private timeOfDay: TimeOfDay = 'night';
+  private hour = 0;
   private disposed = false;
 
   public constructor(
@@ -296,6 +247,7 @@ export class LightingSystem {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     scene.fog = new Fog(config.fogColor, config.fogNear, config.fogFar);
+    this.setHour(0);
   }
 
   /** Applies a quality preset: pixel ratio is handled by SceneManager. */
@@ -348,6 +300,64 @@ export class LightingSystem {
     renderer.shadowMap.needsUpdate = true;
   }
 
+  public getHour(): number { return this.hour; }
+
+  /** Advances in-game clock. minutesPerGameHour controls speed (GTA-like feel). */
+  public tick(dt: number, minutesPerGameHour = 1): void {
+    const hoursPerSecond = 1 / Math.max(0.1, minutesPerGameHour * 60);
+    this.setHour(this.hour + dt * hoursPerSecond);
+  }
+
+  public setHour(hour: number): void {
+    this.hour = ((hour % 24) + 24) % 24;
+    this.timeOfDay = timeOfDayFromHour(this.hour);
+    this.applyHourLighting(this.hour);
+  }
+
+  private applyHourLighting(hour: number): void {
+    // Sun path: rises ~6h, peaks ~12h, sets ~18h. Night uses moon-like low cool light.
+    const h = ((hour % 24) + 24) % 24;
+    const dayFactor = smoothstep(5, 6.5, h) * (1 - smoothstep(18, 19.5, h));
+    const nightFactor = 1 - dayFactor;
+    const sunAngle = ((h - 6) / 12) * Math.PI; // 0 at 6h, PI at 18h
+    const sunElevation = Math.max(-0.6, Math.sin(sunAngle) * 1.05);
+    const sunAzimuth = 0.5 + (h / 24) * Math.PI * 1.2;
+    this.sunDirection.copy(sunDirectionFromAngles(sunAzimuth, sunElevation));
+    this.sun.position.copy(this.sunDirection).multiplyScalar(this.config.sunDistance);
+
+    // Warm at sunrise/sunset, bright midday, cool moon at night
+    const sunrise = bump(h, 6, 1.8);
+    const sunset = bump(h, 18, 1.8);
+    const noon = bump(h, 13, 4.5);
+    const sunColor = lerpColor(0x8fa7ff, lerpColor(0xffc58a, 0xfff3d8, noon), dayFactor);
+    const warm = lerpColor(sunColor, 0xffa86a, Math.max(sunrise, sunset) * 0.65);
+    this.sun.color.setHex(warm);
+    this.sun.intensity = lerp(0.22, 0.8 + noon * 2.0, dayFactor) + (nightFactor * 0.08);
+
+    const skyZenith = lerpColor(0x071427, lerpColor(0x3a86d8, 0x2c7cd0, noon), dayFactor);
+    const skyHorizon = lerpColor(0x1a2233, lerpColor(0xffcf9a, 0xe8dcc8, noon), Math.max(dayFactor, sunrise * 0.9, sunset * 0.9));
+    const skyGround = lerpColor(0x0d1118, 0xb8a17c, dayFactor);
+    const skyUniforms = this.sky.material.uniforms;
+    (skyUniforms.uZenith.value as Color).setHex(skyZenith);
+    (skyUniforms.uHorizon.value as Color).setHex(skyHorizon);
+    (skyUniforms.uGround.value as Color).setHex(skyGround);
+    (skyUniforms.uSunDirection.value as Vector3).copy(this.sunDirection);
+    (skyUniforms.uSunColor.value as Color).setHex(warm);
+
+    this.ambient.color.setHex(lerpColor(0x51607a, 0xffe9c9, dayFactor));
+    this.ambient.intensity = lerp(0.08, 0.34, dayFactor);
+    this.hemisphere.color.setHex(lerpColor(0x3f5f8a, 0xd6e6ff, dayFactor));
+    this.hemisphere.groundColor.setHex(lerpColor(0x1a1a22, 0x9a7c55, dayFactor));
+    this.hemisphere.intensity = lerp(0.18, 0.98, dayFactor);
+
+    if (this.scene.fog instanceof Fog) {
+      this.scene.fog.color.setHex(lerpColor(0x111824, 0xe0d4bf, Math.max(dayFactor, sunrise * 0.7, sunset * 0.7)));
+      this.scene.fog.near = lerp(35, this.config.fogNear, dayFactor);
+      this.scene.fog.far = lerp(150, this.config.fogFar, dayFactor);
+    }
+    this.requestShadowRefresh();
+  }
+
   /** Current day/night phase applied to sun, sky, fill lights and fog. */
   public getTimeOfDay(): TimeOfDay {
     return this.timeOfDay;
@@ -358,30 +368,11 @@ export class LightingSystem {
    * the sun direction changed; per-frame cost stays unchanged.
    */
   public setTimeOfDay(phase: TimeOfDay): void {
-    const preset = DAY_TIME_PRESETS[phase];
-    this.timeOfDay = phase;
-    this.sunDirection.copy(sunDirectionFromAngles(preset.sunAzimuth, preset.sunElevation));
-    this.sun.position.copy(this.sunDirection).multiplyScalar(this.config.sunDistance);
-    this.sun.color.setHex(preset.sunColor);
-    this.sun.intensity = preset.sunIntensity;
-    const skyUniforms = this.sky.material.uniforms;
-    (skyUniforms.uZenith.value as Color).setHex(preset.skyZenith);
-    (skyUniforms.uHorizon.value as Color).setHex(preset.skyHorizon);
-    (skyUniforms.uGround.value as Color).setHex(preset.skyGround);
-    (skyUniforms.uSunDirection.value as Vector3).copy(this.sunDirection);
-    (skyUniforms.uSunColor.value as Color).setHex(preset.sunColor);
-    this.ambient.color.setHex(preset.ambientColor);
-    this.ambient.intensity = preset.ambientIntensity;
-    this.hemisphere.color.setHex(preset.hemisphereSky);
-    this.hemisphere.groundColor.setHex(preset.hemisphereGround);
-    this.hemisphere.intensity = preset.hemisphereIntensity;
-    if (this.scene.fog instanceof Fog) {
-      this.scene.fog.color.setHex(preset.fogColor);
-    }
-    this.requestShadowRefresh();
+    const hourMap: Record<TimeOfDay, number> = { morning: 8, afternoon: 14, dusk: 18, night: 22 };
+    this.setHour(hourMap[phase]);
   }
 
-  /** Advances to the next phase (morning → afternoon → dusk → night) and returns it. */
+  /** Advances to the next phase and returns it. */
   public advanceTimeOfDay(): TimeOfDay {
     const current = TIME_OF_DAY_ORDER.indexOf(this.timeOfDay);
     const next = TIME_OF_DAY_ORDER[(current + 1) % TIME_OF_DAY_ORDER.length];
@@ -421,4 +412,23 @@ export class LightingSystem {
     this.sun.dispose();
     this.scene.fog = null;
   }
+}
+
+function clamp01(v: number): number { return Math.max(0, Math.min(1, v)); }
+function lerp(a: number, b: number, t: number): number { return a + (b - a) * clamp01(t); }
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / Math.max(1e-6, edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+function bump(x: number, center: number, width: number): number {
+  const d = Math.abs(x - center) / Math.max(0.001, width);
+  return Math.max(0, 1 - d);
+}
+function lerpColor(a: number, b: number, t: number): number {
+  const ar=(a>>16)&255, ag=(a>>8)&255, ab=a&255;
+  const br=(b>>16)&255, bg=(b>>8)&255, bb=b&255;
+  const rr=Math.round(lerp(ar,br,t));
+  const rg=Math.round(lerp(ag,bg,t));
+  const rb=Math.round(lerp(ab,bb,t));
+  return (rr<<16)|(rg<<8)|rb;
 }
