@@ -63,6 +63,9 @@ export class NPCController {
   private activityPointId: string | null = null;
   private activityUntil = 0;
   private activityCooldown = 3 + Math.random() * 4;
+  private reactionCooldown = 2 + Math.random() * 3;
+  private reactionUntil = 0;
+  private reactionMood: import('./NPCTypes').NPCMood | null = null;
 
   public constructor(def: NPCDefinition, shared: NPCSharedResources, world: StaticCollisionWorld) {
     this.def = def;
@@ -144,6 +147,11 @@ export class NPCController {
 
   private step(dt: number, ctx: NPCControllerContext, far: boolean): void {
     this.stateMachine.update(dt);
+    this.reactionCooldown = Math.max(0, this.reactionCooldown - dt);
+    if (this.reactionUntil > 0) {
+      this.reactionUntil -= dt;
+      if (this.reactionUntil <= 0) { this.reactionUntil = 0; this.reactionMood = null; }
+    }
     const state = this.stateMachine.getState();
 
     if (state === 'talking') {
@@ -249,6 +257,15 @@ export class NPCController {
         if (personality.curiosity > 0.45 || personality.environmentAttention > 0.5) {
           lookYaw = clamp(relYaw, -0.7, 0.7) * (0.4 + personality.curiosity * 0.4);
           mood = playerDist < 1.8 ? 'attentive' : 'interested';
+        }
+      }
+
+      const reaction = this.getReactionMood();
+      if (reaction) {
+        mood = reaction;
+        if (playerDist < 8) {
+          lookYaw = clamp(relYaw, -1.0, 1.0) * 0.8;
+          if (reaction === 'surprised') lookPitch = -0.08;
         }
       }
 
@@ -363,6 +380,22 @@ export class NPCController {
   public setReservedSeatId(seatId: string | null): void { this.reservedSeatId = seatId; }
 
   public getActivityCooldown(): number { return this.activityCooldown; }
+
+  public canReact(): boolean {
+    return this.active && !this.queuePointId && this.stateMachine.getState() !== 'talking';
+  }
+
+  public triggerReaction(mood: import('./NPCTypes').NPCMood, durationSeconds: number): boolean {
+    if (!this.canReact() || this.reactionCooldown > 0) return false;
+    this.reactionMood = mood;
+    this.reactionUntil = Math.max(0.5, durationSeconds);
+    this.reactionCooldown = 4 + Math.random() * 6;
+    return true;
+  }
+
+  public getReactionMood(): import('./NPCTypes').NPCMood | null {
+    return this.reactionUntil > 0 ? this.reactionMood : null;
+  }
 
   public canDoCommerce(): boolean {
     const s = this.stateMachine.getState();

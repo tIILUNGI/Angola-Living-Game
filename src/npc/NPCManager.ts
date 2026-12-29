@@ -181,6 +181,7 @@ export class NPCManager {
     this.updateQueues(dt, list);
     this.updateGroups(dt, list);
     this.updateActivities(dt, list);
+    this.updateReactions(list, playerPosition);
     this.updateCommerce(dt, list, options?.timeOfDay ?? 'morning');
   }
 
@@ -357,7 +358,21 @@ export class NPCManager {
     this.markFamiliar(a, b);
   }
 
-﻿  private updateActivities(dt: number, list: readonly NPCController[]): void {
+﻿﻿  private updateReactions(list: readonly NPCController[], playerPosition: { x: number; z: number }): void {
+    // lightweight: occasional reaction when player is near (no per-frame allocations beyond loop)
+    for (const npc of list) {
+      if (!npc.isActive() || !npc.canReact()) continue;
+      const pos = npc.getPosition();
+      const d = Math.hypot(pos.x - playerPosition.x, pos.z - playerPosition.z);
+      if (d > 4.5) continue;
+      const p = npc.getPersonality();
+      const chance = (p.curiosity * 0.4 + p.environmentAttention * 0.4) * (d < 2.0 ? 0.08 : 0.03);
+      if (this.rand() > chance) continue;
+      const mood = (p.energy > 0.7 && this.rand() < 0.2) ? 'surprised' : (this.rand() < 0.5 ? 'interested' : 'attentive');
+      npc.triggerReaction(mood, 1.2 + this.rand() * 1.8);
+    }
+  }
+  private updateActivities(dt: number, list: readonly NPCController[]): void {
     this.activityCooldown -= dt;
     for (const npc of list) {
       const ended = npc.tickActivity(dt);
