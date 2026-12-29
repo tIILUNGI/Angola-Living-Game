@@ -1,17 +1,22 @@
+export type InputAction = 'forward' | 'backward' | 'left' | 'right' | 'run' | 'jump' | 'interact' | 'toggleView' | 'map' | 'settings';
+
+export type KeyBindings = Record<InputAction, string>;
+
+export const DEFAULT_KEY_BINDINGS: KeyBindings = {
+  forward: 'KeyW',
+  backward: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  run: 'ShiftLeft',
+  jump: 'Space',
+  interact: 'KeyE',
+  toggleView: 'KeyV',
+  map: 'KeyM',
+  settings: 'Escape',
+};
+
 const HANDLED_CODES = new Set([
-  'KeyW',
-  'KeyS',
-  'KeyA',
-  'KeyD',
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  'ShiftLeft',
-  'ShiftRight',
-  'Space',
-  'KeyE',
-  'KeyV',
+  'KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight','Space','KeyE','KeyV','KeyM','Escape'
 ]);
 
 export interface MoveAxes {
@@ -32,18 +37,22 @@ export class InputState {
   private virtualX = 0;
   private virtualZ = 0;
   private virtualRun = false;
+  private bindings: KeyBindings = { ...DEFAULT_KEY_BINDINGS };
+
+  public setBindings(bindings: KeyBindings): void { this.bindings = { ...bindings }; }
+  public getBindings(): KeyBindings { return { ...this.bindings }; }
 
   public press(code: string): void {
     if (!HANDLED_CODES.has(code) || !this.enabled) {
       return;
     }
-    if (code === 'Space' && !this.pressed.has('Space')) {
+    if (code === this.bindings.jump && !this.pressed.has(code)) {
       this.jumpQueued = true;
     }
-    if (code === 'KeyE' && !this.pressed.has('KeyE')) {
+    if (code === this.bindings.interact && !this.pressed.has(code)) {
       this.interactQueued = true;
     }
-    if (code === 'KeyV' && !this.pressed.has('KeyV')) {
+    if (code === this.bindings.toggleView && !this.pressed.has(code)) {
       this.viewToggleQueued = true;
     }
     this.pressed.add(code);
@@ -82,10 +91,10 @@ export class InputState {
     if (!this.enabled) {
       return { x: 0, z: 0 };
     }
-    const right = this.pressed.has('KeyD') || this.pressed.has('ArrowRight');
-    const left = this.pressed.has('KeyA') || this.pressed.has('ArrowLeft');
-    const forward = this.pressed.has('KeyW') || this.pressed.has('ArrowUp');
-    const back = this.pressed.has('KeyS') || this.pressed.has('ArrowDown');
+    const right = this.pressed.has(this.bindings.right) || this.pressed.has('ArrowRight');
+    const left = this.pressed.has(this.bindings.left) || this.pressed.has('ArrowLeft');
+    const forward = this.pressed.has(this.bindings.forward) || this.pressed.has('ArrowUp');
+    const back = this.pressed.has(this.bindings.backward) || this.pressed.has('ArrowDown');
     let x = (right ? 1 : 0) - (left ? 1 : 0);
     let z = (forward ? 1 : 0) - (back ? 1 : 0);
     if (Math.abs(this.virtualX) > 0.01 || Math.abs(this.virtualZ) > 0.01) {
@@ -99,7 +108,7 @@ export class InputState {
     if (!this.enabled) {
       return false;
     }
-    return this.virtualRun || this.pressed.has('ShiftLeft') || this.pressed.has('ShiftRight');
+    return this.virtualRun || this.pressed.has(this.bindings.run) || this.pressed.has('ShiftRight');
   }
 
   /** Returns true once per jump press (edge triggered). */
@@ -187,6 +196,8 @@ export class PlayerInput {
     return this.state;
   }
 
+  public setBindings(bindings: KeyBindings): void { this.state.setBindings(bindings); }
+  public getBindings(): KeyBindings { return this.state.getBindings(); }
   public setVirtualAxes(x: number, z: number): void { this.state.setVirtualAxes(x, z); }
   public setVirtualRun(v: boolean): void { this.state.setVirtualRun(v); }
   public queueJump(): void { this.state.queueJump(); }
@@ -206,7 +217,9 @@ export class PlayerInput {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (!HANDLED_CODES.has(event.code)) {
+    const b = this.state.getBindings();
+    const handled = HANDLED_CODES.has(event.code) || Object.values(b).includes(event.code);
+    if (!handled) {
       return;
     }
     if (typeof event.preventDefault === 'function') {
@@ -222,7 +235,9 @@ export class PlayerInput {
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
-    if (!HANDLED_CODES.has(event.code)) {
+    const b = this.state.getBindings();
+    const handled = HANDLED_CODES.has(event.code) || Object.values(b).includes(event.code);
+    if (!handled) {
       return;
     }
     this.state.release(event.code);

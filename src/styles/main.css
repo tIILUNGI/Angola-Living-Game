@@ -452,3 +452,8 @@ body {
 .mobile-rotate__text{font-size:14px;opacity:.85}
 .mobile-controls.portrait .mobile-rotate{display:flex}
 .mobile-controls.portrait .mobile-look,.mobile-controls.portrait .mobile-joystick,.mobile-controls.portrait .mobile-actions{display:none !important}
+
+.settings-row--bind{width:100%;background:transparent;border:0;border-bottom:1px solid #e6dccb;cursor:pointer;text-align:left}
+.settings-row--bind:hover{background:#efe6d6}
+.settings-bind{font-weight:700}
+.settings-bind.waiting{color:#8a4a2a}

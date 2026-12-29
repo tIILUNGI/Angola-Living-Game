@@ -1,3 +1,5 @@
+import { DEFAULT_KEY_BINDINGS, type KeyBindings } from '../player/PlayerInput';
+
 export interface GameSettingsState {
   masterVolume: number;
   musicVolume: number;
@@ -7,6 +9,7 @@ export interface GameSettingsState {
   quality: 'low' | 'medium' | 'high';
   showFps: boolean;
   cameraSensitivity: number; // 0.5 - 1.5
+  keyBindings: KeyBindings;
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettingsState = {
@@ -18,6 +21,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettingsState = {
   quality: 'medium',
   showFps: false,
   cameraSensitivity: 1.0,
+  keyBindings: { ...DEFAULT_KEY_BINDINGS },
 };
 
 const KEY = 'angola-life-settings-v1';
@@ -27,7 +31,7 @@ export function loadGameSettings(): GameSettingsState {
     const raw = localStorage.getItem(KEY);
     if (!raw) return { ...DEFAULT_GAME_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<GameSettingsState>;
-    return { ...DEFAULT_GAME_SETTINGS, ...parsed };
+    return { ...DEFAULT_GAME_SETTINGS, ...parsed, keyBindings: { ...DEFAULT_GAME_SETTINGS.keyBindings, ...(parsed.keyBindings ?? {}) } };
   } catch {
     return { ...DEFAULT_GAME_SETTINGS };
   }
