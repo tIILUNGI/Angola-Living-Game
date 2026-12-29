@@ -51,6 +51,8 @@ export class NPCController {
   private queuePointId: string | null = null;
   private queueFaceX = 0;
   private queueFaceZ = 0;
+  private queueTargetX = Number.NaN;
+  private queueTargetZ = Number.NaN;
   private groupId: string | null = null;
   private groupLeaderId: string | null = null;
   private groupFollowOffsetX = 0;
@@ -348,8 +350,16 @@ export class NPCController {
       this.faceToward(faceX, faceZ);
       this.stateMachine.transition('queueing');
       this.stateDuration = 999;
+      this.queueTargetX = slotX;
+      this.queueTargetZ = slotZ;
       return true;
     }
+    const sameTarget = Number.isFinite(this.queueTargetX) && Math.hypot(this.queueTargetX - slotX, this.queueTargetZ - slotZ) < 0.2;
+    if (sameTarget && this.movement.hasPath() && (this.stateMachine.getState() === 'walking' || this.stateMachine.getState() === 'wandering')) {
+      return true;
+    }
+    this.queueTargetX = slotX;
+    this.queueTargetZ = slotZ;
     const ok = this.movement.setPathTo(grid, { x: slotX, z: slotZ });
     if (!ok) {
       // fallback: still mark as queueing near current spot to avoid invalid state
@@ -382,16 +392,22 @@ export class NPCController {
     this.movement.clearPath();
     this.movement.horizontalSpeed = 0;
     this.faceToward(faceX, faceZ);
-    this.stateMachine.transition('shopping');
+    if (this.stateMachine.getState() !== 'shopping') {
+      this.stateMachine.transition('shopping');
+    }
     this.stateDuration = 999;
   }
 
   public clearQueueState(): void {
     this.queuePointId = null;
+    this.queueTargetX = Number.NaN;
+    this.queueTargetZ = Number.NaN;
   }
 
   public finishQueue(): void {
     this.queuePointId = null;
+    this.queueTargetX = Number.NaN;
+    this.queueTargetZ = Number.NaN;
     const s = this.stateMachine.getState();
     if (s === 'queueing' || s === 'shopping') {
       this.stateMachine.transition('idle');
