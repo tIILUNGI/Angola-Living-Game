@@ -1,4 +1,7 @@
 import { ControlsHint } from '../interface/ControlsHint';
+import { PlayerHud } from '../interface/PlayerHud';
+import { SettingsMenu } from '../interface/SettingsMenu';
+import { PlayerNeeds } from '../player/PlayerNeeds';
 import { FpsMonitor } from '../interface/FpsMonitor';
 import { PerfOverlay } from '../interface/PerfOverlay';
 import { MapController } from '../interface/map/MapController';
@@ -91,6 +94,9 @@ export class Game {
   private readonly fpsMonitor: FpsMonitor | null;
   private readonly perfOverlay: PerfOverlay;
   private readonly controlsHint: ControlsHint | null;
+  private readonly playerNeeds: PlayerNeeds;
+  private readonly playerHud: PlayerHud;
+  private readonly settingsMenu: SettingsMenu;
   private readonly player: PlayerController;
   private readonly cameraController: CameraController;
   private readonly keyHandler: (event: KeyboardEvent) => void;
@@ -185,8 +191,15 @@ export class Game {
 
     this.fpsMonitor = config.showFpsMonitor ? new FpsMonitor(overlayRoot) : null;
     this.perfOverlay = new PerfOverlay(overlayRoot);
-    this.controlsHint = config.showControlsHint ? new ControlsHint(overlayRoot) : null;
-    this.controlsHint?.setQuality(qualityLabelOf(config.quality));
+    this.controlsHint = null; // Replaced by Player HUD + Settings menu
+    this.playerNeeds = new PlayerNeeds();
+    this.playerHud = new PlayerHud(overlayRoot);
+    this.settingsMenu = new SettingsMenu(overlayRoot);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape' && !this.settingsMenu.getOpen() && !this.map.isOpen && !this.wardrobe.isOpen() && !this.cantinaShop.isOpen() && !this.transitioning) {
+        this.settingsMenu.open();
+      }
+    });
 
     const navGrid = new NavigationGrid({
       halfExtent: config.world.halfExtent,
@@ -406,6 +419,8 @@ export class Game {
     this.fpsMonitor?.dispose();
     this.perfOverlay.dispose();
     this.controlsHint?.dispose();
+    this.playerHud.dispose();
+    this.settingsMenu.dispose();
     this.cantinaShop.dispose();
     this.buildingIndicators.dispose();
     this.map.dispose();
@@ -467,13 +482,22 @@ export class Game {
     };
   }
 
+  private getTimeLabel(timeOfDay: 'morning' | 'afternoon' | 'dusk' | 'night'): string {
+    switch (timeOfDay) {
+      case 'morning': return 'Manhã';
+      case 'afternoon': return 'Tarde';
+      case 'dusk': return 'Entardecer';
+      case 'night': return 'Noite';
+    }
+  }
+
   private applyQualitySettings(quality: GraphicsQuality): void {
     this.world.materials.setAnisotropy(quality.anisotropy);
   }
 
   private update(deltaSeconds: number): void {
     this.updatePerfOverlay(deltaSeconds);
-    const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen();
+    const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen();
     // Modal UI (map, wardrobe) captures the keyboard: E/V are ignored while open.
     if (!modalOpen) {
       if (this.seatController.isSeated()) {
@@ -514,6 +538,14 @@ export class Game {
     }
     const pos = this.player.movement.position;
     const inside = this.interiorController.isInside();
+    const moving = this.player.movement.horizontalSpeed > 0.2;
+    const running = moving && this.player.input.isRunning();
+    const resting = seated || inside;
+    this.playerNeeds.update(deltaSeconds, { running, resting, moving });
+    this.playerHud.update(this.playerNeeds.getState(), {
+      timeLabel: this.getTimeLabel(this.sceneManager.lighting.getTimeOfDay()),
+      locationLabel: inside ? (this.interiorController.getActive()?.definition.name ?? 'Interior') : 'Prenda, Luanda',
+    });
     this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, { paused: inside, timeOfDay: this.sceneManager.lighting.getTimeOfDay() });
 
     // Interior exit/furniture prompts vs. world prompts and navigation.
@@ -1023,6 +1055,3 @@ export class Game {
   }
 }
 
-function qualityLabelOf(level: QualityLevel): string {
-  return getQualitySettings(level).label;
-}
