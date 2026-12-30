@@ -629,10 +629,14 @@ export class Game {
     const p = car.physics.pose;
     const hw = car.config.width * 0.55;
     const hl = car.config.length * 0.55;
-    col.minX = p.x - Math.max(hw, hl);
-    col.maxX = p.x + Math.max(hw, hl);
-    col.minZ = p.z - Math.max(hw, hl);
-    col.maxZ = p.z + Math.max(hw, hl);
+    // axis-aligned footprint approximation based on facing
+    const facingZ = Math.abs(Math.cos(p.yaw)) > Math.abs(Math.sin(p.yaw));
+    const ax = facingZ ? hw : hl;
+    const az = facingZ ? hl : hw;
+    col.minX = p.x - ax;
+    col.maxX = p.x + ax;
+    col.minZ = p.z - az;
+    col.maxZ = p.z + az;
   }
 
   private getVehicleInput() {

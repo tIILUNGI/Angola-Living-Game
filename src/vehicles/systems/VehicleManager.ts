@@ -9,7 +9,7 @@ export class VehicleManager {
 
   public spawnDefault(worldY: number): Vehicle {
     // Parked on a side street area (Prenda coordinates), off main road, plausible.
-    const car = new Vehicle({ ...COMPACT_SEDAN }, { id: 'car-1', x: 18, z: -22, yaw: Math.PI * 0.5, y: worldY });
+    const car = new Vehicle({ ...COMPACT_SEDAN }, { id: 'car-1', x: -30, z: 48, yaw: Math.PI, y: worldY });
     this.vehicles.push(car);
     return car;
   }
