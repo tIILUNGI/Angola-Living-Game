@@ -83,9 +83,7 @@ export class InputState {
     return this.enabled;
   }
 
-  public isPressed(code: string): boolean {
-    return this.pressed.has(code);
-  }
+
 
   public getAxes(): MoveAxes {
     if (!this.enabled) {
@@ -109,6 +107,14 @@ export class InputState {
       return false;
     }
     return this.virtualRun || this.pressed.has(this.bindings.run) || this.pressed.has('ShiftRight');
+  }
+
+  public isPressed(code: string): boolean {
+    return this.enabled && this.pressed.has(code);
+  }
+
+  public isActionPressed(action: keyof KeyBindings): boolean {
+    return this.enabled && this.pressed.has(this.bindings[action]);
   }
 
   /** Returns true once per jump press (edge triggered). */

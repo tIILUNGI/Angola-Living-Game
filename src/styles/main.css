@@ -457,3 +457,11 @@ body {
 .settings-row--bind:hover{background:#efe6d6}
 .settings-bind{font-weight:700}
 .settings-bind.waiting{color:#8a4a2a}
+
+.vehicle-hud{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:rgba(20,20,20,.72);color:#f3efe8;padding:10px 16px;border-radius:12px;font-family:system-ui,sans-serif;z-index:40;min-width:220px;text-align:center;backdrop-filter:blur(4px);}
+.vehicle-hud.hidden{display:none}
+.vehicle-hud__speed{font-size:28px;font-weight:800;line-height:1}
+.vehicle-hud__speed small{font-size:12px;margin-left:4px;font-weight:600;opacity:.85}
+.vehicle-hud__meta{display:flex;gap:10px;justify-content:center;margin-top:6px;font-size:12px;opacity:.95}
+.vehicle-hud__hint{margin-top:6px;font-size:11px;opacity:.75}
+@media (max-width: 700px){.vehicle-hud{bottom:170px;min-width:180px;padding:8px 12px}.vehicle-hud__hint{display:none}}

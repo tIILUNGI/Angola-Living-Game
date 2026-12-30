@@ -54,6 +54,10 @@ import { DEFAULT_GAME_CONFIGURATION, type GameConfiguration } from './GameConfig
 import { GameLoop } from './GameLoop';
 import { SceneManager } from './SceneManager';
 
+import { VehicleManager } from '../vehicles/systems/VehicleManager';
+import { VehicleHud } from '../vehicles/systems/VehicleHud';
+import type { Vehicle } from '../vehicles/core/Vehicle';
+
 export interface GameDebugState {
   readonly version: string;
   readonly quality: GraphicsQuality;
@@ -119,6 +123,12 @@ export class Game {
   private indicatorContextKey = '';
   private readonly interiorController: InteriorController;
   private readonly wardrobe: WardrobeUI;
+  private readonly vehicles: VehicleManager;
+  private readonly vehicleHud: VehicleHud;
+  private drivingVehicle: Vehicle | null = null;
+  private vehicleCameraMode: 'third' | 'first' = 'third';
+  private vehicleCameraPos = { x: 0, y: 3, z: 0 };
+  private vehicleCameraLook = { x: 0, y: 1, z: 0 };
   private appearance: PlayerAppearance = DEFAULT_APPEARANCE;
   private readonly playerHomeInteraction = createPlayerHomeInteraction();
   private readonly supermarketInteraction = createSupermarketInteraction();
@@ -324,6 +334,14 @@ export class Game {
     );
     this.interaction = new InteractionController();
     this.interaction.setPoints([this.playerHomeInteraction, this.supermarketInteraction, this.cantinaInteraction, this.privateHouseInteraction]);
+
+    this.vehicles = new VehicleManager();
+    this.vehicleHud = new VehicleHud(overlayRoot);
+    const car = this.vehicles.spawnDefault(this.world.collision.groundY);
+    this.world.root.add(car.model.group);
+    // static collider while parked (moved off-map while driving)
+    (this as any)._vehicleCollider = { id: 'vehicle-car-1', minX: car.physics.pose.x - 1.1, maxX: car.physics.pose.x + 1.1, minZ: car.physics.pose.z - 2.1, maxZ: car.physics.pose.z + 2.1 };
+    this.world.collision.addBox((this as any)._vehicleCollider);
     const seatPoints = buildSeatPoints(WORLD_DATA.benches, (x, z) =>
       this.world.collision.groundHeightAt(x, z),
     );
@@ -599,15 +617,133 @@ export class Game {
     this.world.materials.setAnisotropy(quality.anisotropy);
   }
 
+  private syncVehicleCollider(): void {
+    const col = (this as any)._vehicleCollider;
+    const car = this.vehicles.vehicles[0];
+    if (!col || !car) return;
+    if (this.drivingVehicle) {
+      col.minX = 9999; col.maxX = 10000; col.minZ = 9999; col.maxZ = 10000;
+      return;
+    }
+    const p = car.physics.pose;
+    const hw = car.config.width * 0.55;
+    const hl = car.config.length * 0.55;
+    col.minX = p.x - Math.max(hw, hl);
+    col.maxX = p.x + Math.max(hw, hl);
+    col.minZ = p.z - Math.max(hw, hl);
+    col.maxZ = p.z + Math.max(hw, hl);
+  }
+
+  private getVehicleInput() {
+    const axes = this.player.input.getAxes();
+    // Space (jump binding) acts as handbrake while driving.
+    const handbrake = !!(this.player.input.getState() as any).isActionPressed?.('jump');
+    // W/forward -> throttle, S/backward -> brake/reverse, A/D steer
+    return {
+      throttle: axes.z, // forward positive in player input means W pressed
+      steer: -axes.x,   // A negative => left turn; matches yaw convention
+      brake: false,
+      handbrake,
+    };
+  }
+
+  private updateDriving(deltaSeconds: number): void {
+    const car = this.drivingVehicle;
+    if (!car) return;
+    // consume jump to avoid queued jump leaking after exit
+    this.player.input.consumeJump();
+    const input = this.getVehicleInput();
+    this.vehicles.update(deltaSeconds, input, this.world.collision);
+    this.syncVehicleCollider();
+    this.vehicleHud.update(car);
+
+    // camera follow
+    const p = car.physics.pose;
+    const mode = this.vehicleCameraMode;
+    if (mode === 'first') {
+      const eyeX = p.x + Math.sin(p.yaw) * 0.4;
+      const eyeZ = p.z + Math.cos(p.yaw) * 0.4;
+      const eyeY = p.y + 1.25;
+      this.sceneManager.camera.position.set(eyeX, eyeY, eyeZ);
+      this.sceneManager.camera.lookAt(eyeX + Math.sin(p.yaw) * 10, eyeY - 0.2, eyeZ + Math.cos(p.yaw) * 10);
+    } else {
+      const dist = 7.5;
+      const height = 3.2;
+      const behindX = p.x - Math.sin(p.yaw) * dist;
+      const behindZ = p.z - Math.cos(p.yaw) * dist;
+      const targetY = p.y + height;
+      const lerp = 1 - Math.exp(-4 * deltaSeconds);
+      this.vehicleCameraPos.x += (behindX - this.vehicleCameraPos.x) * lerp;
+      this.vehicleCameraPos.y += (targetY - this.vehicleCameraPos.y) * lerp;
+      this.vehicleCameraPos.z += (behindZ - this.vehicleCameraPos.z) * lerp;
+      const lookX = p.x + Math.sin(p.yaw) * 2.2;
+      const lookZ = p.z + Math.cos(p.yaw) * 2.2;
+      const lookY = p.y + 1.0;
+      this.vehicleCameraLook.x += (lookX - this.vehicleCameraLook.x) * lerp;
+      this.vehicleCameraLook.y += (lookY - this.vehicleCameraLook.y) * lerp;
+      this.vehicleCameraLook.z += (lookZ - this.vehicleCameraLook.z) * lerp;
+      this.sceneManager.camera.position.set(this.vehicleCameraPos.x, this.vehicleCameraPos.y, this.vehicleCameraPos.z);
+      this.sceneManager.camera.lookAt(this.vehicleCameraLook.x, this.vehicleCameraLook.y, this.vehicleCameraLook.z);
+    }
+
+    // update player logical position to car (so minimap/NPC proximity makes sense)
+    this.player.movement.position.x = p.x;
+    this.player.movement.position.y = p.y;
+    this.player.movement.position.z = p.z;
+  }
+
+  private tryEnterVehicle(): boolean {
+    const pos = this.player.movement.position;
+    const car = this.vehicles.tryEnter({ x: pos.x, z: pos.z });
+    if (!car) return false;
+    this.drivingVehicle = car;
+    this.player.view.object3D.visible = false;
+    this.vehicleCameraPos = { x: car.physics.pose.x - Math.sin(car.physics.pose.yaw) * 7.5, y: car.physics.pose.y + 3.2, z: car.physics.pose.z - Math.cos(car.physics.pose.yaw) * 7.5 };
+    this.vehicleCameraLook = { x: car.physics.pose.x, y: car.physics.pose.y + 1, z: car.physics.pose.z };
+    this.syncVehicleCollider();
+    this.vehicleHud.update(car);
+    return true;
+  }
+
+  private tryExitVehicle(): boolean {
+    if (!this.drivingVehicle) return false;
+    if (this.drivingVehicle.isMoving()) {
+      this.interactionPrompt.show('Para o carro antes de sair.', false);
+      window.setTimeout(() => { if (this.drivingVehicle) this.vehicleHud.update(this.drivingVehicle); }, 900);
+      return true;
+    }
+    const exit = this.vehicles.exit(this.world.collision);
+    if (!exit) return false;
+    this.drivingVehicle = null;
+    this.player.movement.position.x = exit.x;
+    this.player.movement.position.y = exit.y;
+    this.player.movement.position.z = exit.z;
+    this.player.movement.velocity.x = 0; this.player.movement.velocity.y = 0; this.player.movement.velocity.z = 0;
+    this.player.movement.facingYaw = exit.yaw;
+    this.player.view.object3D.visible = true;
+    this.player.view.setTransform(exit.x, exit.y, exit.z, exit.yaw, exit.y);
+    this.cameraController.snapTarget();
+    this.syncVehicleCollider();
+    this.vehicleHud.show(false);
+    return true;
+  }
+
   private update(deltaSeconds: number): void {
     this.updatePerfOverlay(deltaSeconds);
     const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen();
     this.playerHud.setVisible(!this.map.isOpen);
     this.map.setMinimapVisible(!this.map.isOpen);
-    this.cameraController.setEnabled(!modalOpen);
+    this.cameraController.setEnabled(!modalOpen && !this.drivingVehicle);
     // Modal UI (map, wardrobe) captures the keyboard: E/V are ignored while open.
     if (!modalOpen) {
-      if (this.seatController.isSeated()) {
+      if (this.drivingVehicle) {
+        if (this.player.input.consumeViewToggle()) {
+          this.vehicleCameraMode = this.vehicleCameraMode === 'third' ? 'first' : 'third';
+        }
+        if (this.player.input.consumeInteract() && !this.transitioning) {
+          this.tryExitVehicle();
+        }
+      } else if (this.seatController.isSeated()) {
         // Seated is its own gameplay state: movement/running/jumping and view
         // toggles are discarded; the only gameplay action is standing up (E).
         this.player.input.consumeViewToggle();
@@ -626,7 +762,10 @@ export class Game {
     }
     const seated = this.seatController.isSeated();
 
-    if (!seated) {
+    if (this.drivingVehicle) {
+      if (!modalOpen) this.updateDriving(deltaSeconds);
+      else this.vehicleHud.update(this.drivingVehicle);
+    } else if (!seated) {
       this.player.update(deltaSeconds, this.cameraController.yaw);
     } else {
       // Seated: the player physics/controller is not advanced at all (no
@@ -728,7 +867,7 @@ export class Game {
       const isMoving = Math.hypot(velocity.x, velocity.z) > 0.15;
       const axes = this.player.input.getAxes();
       const isMovingForward = isMoving && axes.z > 0;
-      this.cameraController.update(deltaSeconds, this.player.movement.position, {
+      if (!this.drivingVehicle) this.cameraController.update(deltaSeconds, this.player.movement.position, {
         playerFacingYaw: this.player.movement.facingYaw,
         isMoving,
         isMovingForward,
@@ -865,6 +1004,15 @@ export class Game {
       this.interactionPrompt.show(seat.text, seat.canSit, seat.reason);
       return;
     }
+    if (this.drivingVehicle) {
+      this.interactionPrompt.show(this.drivingVehicle.isMoving() ? 'Para o carro para sair (E)' : 'E - Sair do carro', !this.drivingVehicle.isMoving());
+      return;
+    }
+    const nearCar = this.vehicles.getNearest({ x: pos.x, z: pos.z });
+    if (nearCar && nearCar.distance < 2.4) {
+      this.interactionPrompt.show('E - Entrar no carro', true);
+      return;
+    }
     const npc = this.npcs.getNearest(pos.x, pos.z, 1.8);
     if (npc) {
       this.interactionPrompt.show(`E - Falar com ${npc.def.name}`, true);
@@ -911,6 +1059,14 @@ export class Game {
       return;
     }
     const pos = this.player.movement.position;
+
+    // Vehicle
+    if (!this.drivingVehicle) {
+      const near = this.vehicles.getNearest({ x: pos.x, z: pos.z });
+      if (near && near.distance < 2.4) {
+        if (this.tryEnterVehicle()) return;
+      }
+    }
 
     // Rooftop (world-integrated elevated surface)
     if (this.activeRooftopId === LOTE11_ROOFTOP.id) {
