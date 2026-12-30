@@ -35,14 +35,29 @@ export class VehicleManager {
     const v = this.active;
     if (!v) return null;
     if (v.isMoving()) return null; // must stop first
-    const exit = v.getExitPoint();
-    const probe = { x: exit.x, y: exit.y, z: exit.z };
-    world.resolve(probe, 0.34);
-    // ensure exit is not inside vehicle footprint
-    this.active = null;
-    v.state = 'parked';
-    v.physics.pose.speed = 0;
-    return { x: probe.x, y: probe.y, z: probe.z, yaw: exit.yaw };
+    const p = v.physics.pose;
+    const candidates = [
+      { angle: p.yaw + Math.PI / 2, dist: v.config.width * 0.75 + 0.55, yaw: p.yaw + Math.PI / 2 },
+      { angle: p.yaw - Math.PI / 2, dist: v.config.width * 0.75 + 0.55, yaw: p.yaw - Math.PI / 2 },
+      { angle: p.yaw + Math.PI, dist: v.config.length * 0.65 + 0.55, yaw: p.yaw + Math.PI },
+    ];
+    for (const c of candidates) {
+      const probe = { x: p.x + Math.sin(c.angle) * c.dist, y: world.groundY, z: p.z + Math.cos(c.angle) * c.dist };
+      world.resolve(probe, 0.34);
+      // reject if resolution shoved point back into car footprint
+      const dx = probe.x - p.x;
+      const dz = probe.z - p.z;
+      const localForward = Math.sin(p.yaw) * dx + Math.cos(p.yaw) * dz;
+      const localSide = Math.cos(p.yaw) * dx - Math.sin(p.yaw) * dz;
+      const insideCar = Math.abs(localForward) < v.config.length * 0.55 && Math.abs(localSide) < v.config.width * 0.6;
+      if (!insideCar) {
+        this.active = null;
+        v.state = 'parked';
+        v.physics.pose.speed = 0;
+        return { x: probe.x, y: probe.y, z: probe.z, yaw: c.yaw };
+      }
+    }
+    return null;
   }
 
   public update(dt: number, input: VehicleInput, world: StaticCollisionWorld): void {
