@@ -57,6 +57,7 @@ import { SceneManager } from './SceneManager';
 import { VehicleManager } from '../vehicles/systems/VehicleManager';
 import { VehicleHud } from '../vehicles/systems/VehicleHud';
 import type { Vehicle } from '../vehicles/core/Vehicle';
+import { resolveCameraOcclusion } from '../physics/CameraCollision';
 
 export interface GameDebugState {
   readonly version: string;
@@ -673,15 +674,16 @@ export class Game {
       const behindZ = p.z - Math.cos(p.yaw) * dist;
       const targetY = p.y + height;
       const lerp = 1 - Math.exp(-4 * deltaSeconds);
-      this.vehicleCameraPos.x += (behindX - this.vehicleCameraPos.x) * lerp;
-      this.vehicleCameraPos.y += (targetY - this.vehicleCameraPos.y) * lerp;
-      this.vehicleCameraPos.z += (behindZ - this.vehicleCameraPos.z) * lerp;
-      const lookX = p.x + Math.sin(p.yaw) * 2.2;
-      const lookZ = p.z + Math.cos(p.yaw) * 2.2;
-      const lookY = p.y + 1.0;
-      this.vehicleCameraLook.x += (lookX - this.vehicleCameraLook.x) * lerp;
-      this.vehicleCameraLook.y += (lookY - this.vehicleCameraLook.y) * lerp;
-      this.vehicleCameraLook.z += (lookZ - this.vehicleCameraLook.z) * lerp;
+      const desiredPos = { x: behindX, y: targetY, z: behindZ };
+      const lookTarget = { x: p.x + Math.sin(p.yaw) * 2.0, y: p.y + 1.0, z: p.z + Math.cos(p.yaw) * 2.0 };
+      const occ = resolveCameraOcclusion(lookTarget, desiredPos, this.world.collision.cameraColliders, { padding: 0.35, margin: 0.2 });
+      const camPos = occ.hit ? occ.position : desiredPos;
+      this.vehicleCameraPos.x += (camPos.x - this.vehicleCameraPos.x) * lerp;
+      this.vehicleCameraPos.y += (camPos.y - this.vehicleCameraPos.y) * lerp;
+      this.vehicleCameraPos.z += (camPos.z - this.vehicleCameraPos.z) * lerp;
+      this.vehicleCameraLook.x += (lookTarget.x - this.vehicleCameraLook.x) * lerp;
+      this.vehicleCameraLook.y += (lookTarget.y - this.vehicleCameraLook.y) * lerp;
+      this.vehicleCameraLook.z += (lookTarget.z - this.vehicleCameraLook.z) * lerp;
       this.sceneManager.camera.position.set(this.vehicleCameraPos.x, this.vehicleCameraPos.y, this.vehicleCameraPos.z);
       this.sceneManager.camera.lookAt(this.vehicleCameraLook.x, this.vehicleCameraLook.y, this.vehicleCameraLook.z);
     }
