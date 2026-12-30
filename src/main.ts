@@ -1,6 +1,7 @@
 import './styles/main.css';
 import { Game, type GameDebugState } from './core/Game';
 import { DEFAULT_GAME_CONFIGURATION, type GameConfiguration } from './core/GameConfiguration';
+import { loadGameSettings } from './core/GameSettings';
 import { parseQualityLevel, type QualityLevel } from './world/WorldConfiguration';
 
 function showFatalError(message: string, detail?: string): void {
@@ -36,14 +37,15 @@ function getRequiredElement<T extends HTMLElement>(selector: string): T {
   return element;
 }
 
-/** Reads `?quality=low|medium|high`; invalid values fall back to the default. */
+/** Reads `?quality=low|medium|high`; otherwise uses persisted settings (default: low for new installs). */
 function resolveInitialConfiguration(): GameConfiguration {
   const params = new URLSearchParams(window.location.search);
   const requested = parseQualityLevel(params.get('quality'));
-  if (!requested) {
-    return DEFAULT_GAME_CONFIGURATION;
+  if (requested) {
+    return { ...DEFAULT_GAME_CONFIGURATION, quality: requested };
   }
-  return { ...DEFAULT_GAME_CONFIGURATION, quality: requested };
+  const saved = loadGameSettings();
+  return { ...DEFAULT_GAME_CONFIGURATION, quality: saved.quality };
 }
 
 interface AngolaDebugHandle {
@@ -56,6 +58,15 @@ interface AngolaDebugHandle {
     target: { x: number; y: number; z: number },
   ) => void;
   clearInspectCamera: () => void;
+  setTimeOfDay: (hour: number) => void;
+  // Stage 5.3 vehicle QA helpers
+  placeVehicle: (id: string, x: number, z: number, yaw?: number, speedKmh?: number) => boolean;
+  selectVehicle: (id: string | null) => void;
+  enterVehicle: (id: string) => boolean;
+  exitVehicle: () => boolean;
+  repairVehicles: () => void;
+  setWetRoads: (wet: boolean | null) => void;
+  nearbyNpcs: (x: number, z: number, radius?: number) => Array<{ id: string; x: number; z: number; state: string; reaction: string | null; active: boolean }>;
 }
 
 function bootstrap(): void {
@@ -89,6 +100,22 @@ function bootstrap(): void {
         clearInspectCamera: () => {
           game.clearInspectCamera();
         },
+        setTimeOfDay: (hour) => {
+          game.setTimeOfDayHour(hour);
+        },
+        placeVehicle: (id, x, z, yaw, speedKmh) => game.debugPlaceVehicle(id, x, z, yaw, speedKmh),
+        selectVehicle: (id) => {
+          game.debugSelectVehicle(id);
+        },
+        enterVehicle: (id) => game.debugEnterVehicle(id),
+        exitVehicle: () => game.debugExitVehicle(),
+        repairVehicles: () => {
+          game.repairVehicles();
+        },
+        setWetRoads: (wet) => {
+          game.setWetRoads(wet);
+        },
+        nearbyNpcs: (x, z, radius) => game.debugNearbyNpcs(x, z, radius),
       };
       (window as unknown as { __ANGOLA_DEBUG__?: AngolaDebugHandle }).__ANGOLA_DEBUG__ = debugApi;
       (globalThis as unknown as { __ANGOLA_DEBUG__?: AngolaDebugHandle }).__ANGOLA_DEBUG__ = debugApi;

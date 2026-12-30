@@ -5,6 +5,9 @@ export interface NightLightDef { x:number; y:number; z:number; color:number; int
 export class NightLights {
   public readonly group = new Group();
   private readonly lights: { light: PointLight; def: NightLightDef }[] = [];
+  private nightFactor = 0;
+  private distanceScale = 1;
+  private maxLights = 999;
 
   public constructor(defs: readonly NightLightDef[]) {
     this.group.name = 'night-lights';
@@ -17,11 +20,22 @@ export class NightLights {
     }
   }
 
+  public applyQuality(opts: { distanceScale: number; maxLights: number }): void {
+    this.distanceScale = opts.distanceScale;
+    this.maxLights = opts.maxLights;
+    // re-apply current factor
+    this.setNightFactor(this.nightFactor);
+  }
+
   public setNightFactor(factor: number): void {
-    const f = Math.max(0, Math.min(1, factor));
-    for (const { light, def } of this.lights) {
-      light.intensity = def.intensity * f;
-      light.visible = f > 0.02;
+    this.nightFactor = Math.max(0, Math.min(1, factor));
+    const f = this.nightFactor;
+    for (let i = 0; i < this.lights.length; i++) {
+      const entry = this.lights[i]!;
+      const enabled = i < this.maxLights;
+      entry.light.distance = entry.def.distance * this.distanceScale;
+      entry.light.intensity = enabled ? entry.def.intensity * f : 0;
+      entry.light.visible = enabled && f > 0.02;
     }
   }
 

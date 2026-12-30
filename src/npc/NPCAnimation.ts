@@ -12,6 +12,8 @@ export interface NPCAnimationMetrics {
   readonly lookPitch?: number;
   /** 0-1 extra gesture emphasis. */
   readonly gesture?: number;
+  /** Stage 5.3: vehicle-threat overlay pose (startle / dodge / recover). */
+  readonly reaction?: 'startle' | 'dodge' | 'recover' | null;
 }
 
 function clamp01(v: number): number {
@@ -40,12 +42,15 @@ export class NPCAnimation {
     this.idlePhase += d * 1.4;
     this.gesturePhase += d * 0.9;
     const speed = Math.max(0, metrics.horizontalSpeed);
-    const moving = metrics.state === 'walking' || metrics.state === 'wandering';
+    const reaction = metrics.reaction ?? null;
+    const moving = reaction === 'dodge' || metrics.state === 'walking' || metrics.state === 'wandering';
     const targetBlend = moving ? clamp01(speed / 1.1) : 0;
     const k = 1 - Math.exp(-8 * d);
     this.blend += (targetBlend - this.blend) * k;
 
-    if (moving) {
+    if (reaction === 'dodge') {
+      this.phase += d * (8.5 + speed * 2.2);
+    } else if (moving) {
       this.phase += d * (4.2 + speed * 2.8);
     } else {
       this.phase += d * 0.7;
@@ -77,6 +82,66 @@ export class NPCAnimation {
     this.rig.forearmR.rotation.set(0, 0, 0);
     this.rig.shinL.rotation.set(0, 0, 0);
     this.rig.shinR.rotation.set(0, 0, 0);
+
+    // Stage 5.3: vehicle-threat overlay poses (override every routine pose).
+    if (reaction === 'startle') {
+      // Flinch: lean back, arms fly up, knees bend, head snaps toward the car.
+      this.rig.setPoseOffsetY(-0.03);
+      this.rig.torso.rotation.x = -0.17;
+      this.rig.head.rotation.x = -0.14 + this.lookPitch * 0.4;
+      this.rig.head.rotation.y = this.lookYaw * 0.7;
+      this.rig.armL.rotation.x = -1.05;
+      this.rig.armR.rotation.x = -1.15;
+      this.rig.armL.rotation.z = 0.5;
+      this.rig.armR.rotation.z = -0.5;
+      this.rig.forearmL.rotation.x = -1.15;
+      this.rig.forearmR.rotation.x = -1.2;
+      this.rig.legL.rotation.x = -0.16;
+      this.rig.legR.rotation.x = 0.1;
+      this.rig.shinL.rotation.x = 0.3;
+      this.rig.shinR.rotation.x = 0.2;
+      this.rig.setProp('none');
+      return;
+    }
+    if (reaction === 'dodge') {
+      // Crouched protective sprint to the side: quick steps, arms shielding the head.
+      const step = Math.sin(this.phase) * 0.72;
+      this.rig.setPoseOffsetY(-0.06 + Math.abs(Math.sin(this.phase * 2)) * 0.022);
+      this.rig.legL.rotation.x = step;
+      this.rig.legR.rotation.x = -step;
+      this.rig.shinL.rotation.x = Math.max(0, -Math.sin(this.phase) * 0.7);
+      this.rig.shinR.rotation.x = Math.max(0, Math.sin(this.phase) * 0.7);
+      this.rig.torso.rotation.x = 0.26;
+      this.rig.torso.rotation.y = Math.sin(this.phase) * 0.08;
+      this.rig.head.rotation.x = -0.1;
+      this.rig.armL.rotation.x = -0.95 + step * 0.22;
+      this.rig.armR.rotation.x = -0.95 - step * 0.22;
+      this.rig.armL.rotation.z = 0.34;
+      this.rig.armR.rotation.z = -0.34;
+      this.rig.forearmL.rotation.x = -1.35;
+      this.rig.forearmR.rotation.x = -1.35;
+      this.rig.setProp('none');
+      return;
+    }
+    if (reaction === 'recover') {
+      // Bent over, hands on knees, catching breath and looking around.
+      this.rig.setPoseOffsetY(-0.07 + breathe * 0.6);
+      this.rig.torso.rotation.x = 0.34 + breathe * 0.25;
+      this.rig.head.rotation.x = 0.08 + this.lookPitch * 0.4;
+      this.rig.head.rotation.y = this.lookYaw * 0.6 + Math.sin(this.idlePhase * 0.45) * 0.12;
+      this.rig.armL.rotation.x = -0.38;
+      this.rig.armR.rotation.x = -0.38;
+      this.rig.armL.rotation.z = 0.12;
+      this.rig.armR.rotation.z = -0.12;
+      this.rig.forearmL.rotation.x = -0.18;
+      this.rig.forearmR.rotation.x = -0.18;
+      this.rig.legL.rotation.x = -0.14;
+      this.rig.legR.rotation.x = -0.14;
+      this.rig.shinL.rotation.x = 0.26;
+      this.rig.shinR.rotation.x = 0.26;
+      this.rig.setProp('none');
+      return;
+    }
 
     if (metrics.state === 'sitting') {
       this.rig.setPoseOffsetY(-0.28);

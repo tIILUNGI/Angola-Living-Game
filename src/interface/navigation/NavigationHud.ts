@@ -9,6 +9,8 @@ export interface NavigationHudState {
   readonly bearing: number | null;
   readonly elevated: boolean;
   readonly insideInterior: boolean;
+  readonly mode?: 'pedestrian' | 'vehicle';
+  readonly instruction?: string;
 }
 
 function clampAngle(angle: number): number {
@@ -91,6 +93,8 @@ export class NavigationHud {
       b: state.bearing === null ? null : Math.round(state.bearing * 100) / 100,
       e: state.elevated,
       i: state.insideInterior,
+      m: state.mode ?? 'pedestrian',
+      ins: state.instruction ?? '',
     });
     if (key === this.lastKey) return;
     this.lastKey = key;
@@ -107,9 +111,9 @@ export class NavigationHud {
     this.label.textContent = state.destinationLabel ? `Destino: ${state.destinationLabel}` : 'Destino';
 
     if (state.status === 'arrived') {
-      this.arrow.textContent = '●';
+      this.arrow.textContent = '✓';
       this.arrow.style.transform = 'none';
-      this.status.textContent = 'Chegaste ao destino.';
+      this.status.textContent = state.instruction ?? 'Chegou ao destino.';
       this.distance.textContent = '0 m';
       return;
     }
@@ -117,9 +121,10 @@ export class NavigationHud {
     if (state.status === 'blocked') {
       this.arrow.textContent = '!';
       this.arrow.style.transform = 'none';
+      const modeLabel = state.mode === 'vehicle' ? 'rodoviária' : 'pedonal';
       this.status.textContent = state.elevated
-        ? 'Navegação 2D indisponível em piso elevado. Desce ao nível da rua.'
-        : 'Sem rota pedonal disponível para este destino.';
+        ? 'Navegação indisponível em piso elevado. Desce ao nível da rua.'
+        : (state.instruction ?? `Sem rota ${modeLabel} disponível para este destino.`);
       this.distance.textContent = state.elevated ? '—' : 'sem rota';
       return;
     }
@@ -131,7 +136,8 @@ export class NavigationHud {
     } else {
       this.arrow.style.transform = `rotate(${state.bearing}rad)`;
     }
-    this.status.textContent = 'Segue a seta e a linha azul no mapa.';
+    const modePrefix = state.mode === 'vehicle' ? 'Carro' : 'A pé';
+    this.status.textContent = state.instruction ? `${modePrefix} · ${state.instruction}` : 'Segue a seta e a linha azul no mapa.';
     this.distance.textContent = `${Math.max(0, Math.round(state.remainingDistance))} m`;
   }
 

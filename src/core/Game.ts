@@ -29,7 +29,7 @@ import { CameraController } from '../world/CameraController';
 import { WorldBuilder, type BuiltWorld, type WorldBuildStats } from '../world/WorldBuilder';
 import { wrapAngle } from '../player/PlayerMovement';
 import { NavigationGrid } from '../navigation/NavigationGrid';
-import { NavigationController } from '../navigation/NavigationController';
+import { NavigationManager } from '../navigation/NavigationManager';
 import { DEFAULT_NAVIGATION_CONFIGURATION } from '../navigation/NavigationConfiguration';
 import { LANDMARK_CATALOG, MAP_LOT_CATALOG, MAP_POIS, WORLD_DATA } from '../data/world/prenda';
 import type { TimeOfDay } from '../environment/lighting/LightingSystem';
@@ -56,6 +56,7 @@ import { SceneManager } from './SceneManager';
 
 import { VehicleManager } from '../vehicles/systems/VehicleManager';
 import { VehicleHud } from '../vehicles/systems/VehicleHud';
+import { VehicleAudio } from '../vehicles/systems/VehicleAudio';
 import type { Vehicle } from '../vehicles/core/Vehicle';
 import { resolveCameraOcclusion } from '../physics/CameraCollision';
 
@@ -81,6 +82,14 @@ export interface GameDebugState {
     readonly geometries: number;
     readonly textures: number;
   };
+  readonly perf: {
+    readonly fps: number | null;
+    readonly frameMs: number;
+    readonly updateMs: number;
+    readonly npcMs: number;
+    readonly physicsMs: number;
+    readonly renderMs: number;
+  };
   readonly navigation: {
     readonly status: string;
     readonly destination: { x: number; z: number } | null;
@@ -90,9 +99,48 @@ export interface GameDebugState {
     readonly total: number;
     readonly active: number;
     readonly sleeping: number;
+    readonly vehicleReacting: number;
+    readonly dodging: number;
+    readonly startled: number;
+    readonly recovering: number;
+    readonly vehicleReactions: number;
   };
   readonly interior: string | null;
   readonly timeOfDay: TimeOfDay;
+  readonly vehicle: {
+    readonly driving: boolean;
+    readonly cameraMode: 'third' | 'first';
+    readonly state: string;
+    readonly speedKmh: number;
+    readonly pose: { x: number; y: number; z: number; yaw: number };
+    readonly lights: { nightFactor: number; braking: boolean; reversing: boolean };
+    readonly id: string;
+    readonly rpm: number;
+    readonly slip: number;
+    readonly lateralSpeed: number;
+    readonly yawRate: number;
+    readonly steerAngle: number;
+    readonly surface: string;
+    readonly damage: string;
+    readonly damageTotal: number;
+    readonly damageRatio: number;
+    readonly damageZones: { front: number; rear: number; left: number; right: number };
+    readonly crush: { front: number; rear: number; left: number; right: number };
+    readonly impactCount: number;
+    readonly lastImpact: { speed: number; zone: string; colliderId: string; colliderType: string; ageMs: number } | null;
+    readonly wet: boolean;
+    readonly fleet: readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly x: number;
+      readonly z: number;
+      readonly yaw: number;
+      readonly speedKmh: number;
+      readonly state: string;
+      readonly damage: string;
+      readonly surface: string;
+    }[];
+  };
 }
 
 export class Game {
@@ -114,7 +162,7 @@ export class Game {
   private readonly player: PlayerController;
   private readonly cameraController: CameraController;
   private readonly keyHandler: (event: KeyboardEvent) => void;
-  private readonly navigation: NavigationController;
+  private readonly navigation: NavigationManager;
   private readonly map: MapController;
   private readonly mapWorld: MapWorldData;
   private readonly interaction: InteractionController;
@@ -126,10 +174,25 @@ export class Game {
   private readonly wardrobe: WardrobeUI;
   private readonly vehicles: VehicleManager;
   private readonly vehicleHud: VehicleHud;
+  private readonly vehicleAudio = new VehicleAudio();
+  private readonly vehicleColliders = new Map<string, { id: string; minX: number; maxX: number; minZ: number; maxZ: number }>();
+  private readonly baseCameraFov: number;
   private drivingVehicle: Vehicle | null = null;
   private vehicleCameraMode: 'third' | 'first' = 'third';
   private vehicleCameraPos = { x: 0, y: 3, z: 0 };
   private vehicleCameraLook = { x: 0, y: 1, z: 0 };
+  private cameraShakeTrauma = 0;
+  private cameraShakeTime = 0;
+  private cameraAccelSmooth = 0;
+  private prevVehicleSpeed = 0;
+  private lastImpact: { speed: number; zone: string; colliderId: string; colliderType: string; at: number } | null = null;
+  private wetOverride: boolean | null = null;
+  private debugVehicleId: string | null = null;
+  // Stage 5.4 perf instrumentation (ms, last frame)
+  private perfUpdateMs = 0;
+  private perfNpcMs = 0;
+  private perfPhysicsMs = 0;
+  private perfRenderMs = 0;
   private appearance: PlayerAppearance = DEFAULT_APPEARANCE;
   private readonly playerHomeInteraction = createPlayerHomeInteraction();
   private readonly supermarketInteraction = createSupermarketInteraction();
@@ -168,6 +231,7 @@ export class Game {
     }
 
     this.sceneManager = new SceneManager(canvas, config);
+    this.baseCameraFov = this.sceneManager.camera.fov;
 
     // Build the district and its matching collision/camera model.
     const builder = new WorldBuilder({
@@ -240,7 +304,7 @@ export class Game {
       circles: this.world.collision.getCircles(),
       config: DEFAULT_NAVIGATION_CONFIGURATION,
     });
-    this.navigation = new NavigationController(navGrid, DEFAULT_NAVIGATION_CONFIGURATION);
+    this.navigation = new NavigationManager(navGrid, WORLD_DATA.roads, config.world.halfExtent, DEFAULT_NAVIGATION_CONFIGURATION);
 
     this.mapWorld = {
       size: this.world.stats.sizeMeters,
@@ -339,10 +403,17 @@ export class Game {
     this.vehicles = new VehicleManager();
     this.vehicleHud = new VehicleHud(overlayRoot);
     const car = this.vehicles.spawnDefault(this.world.collision.groundY);
-    this.world.root.add(car.model.group);
-    // static collider while parked (moved off-map while driving)
-    (this as any)._vehicleCollider = { id: 'vehicle-car-1', minX: car.physics.pose.x - 1.1, maxX: car.physics.pose.x + 1.1, minZ: car.physics.pose.z - 2.1, maxZ: car.physics.pose.z + 2.1 };
-    this.world.collision.addBox((this as any)._vehicleCollider);
+    const fleet = this.vehicles.spawnFleet(this.world.collision.groundY);
+    for (const v of [car, ...fleet]) {
+      this.world.root.add(v.model.group);
+      // AABB proxy for pedestrians/player; vehicle physics ignores these ids
+      // and resolves vehicles as OBB-vs-OBB obstacles instead.
+      const col = { id: `vehicle-${v.id}`, minX: 0, maxX: 1, minZ: 0, maxZ: 1 };
+      this.vehicleColliders.set(v.id, col);
+      this.world.collision.addBox(col);
+    }
+    this.syncVehicleColliders();
+    this.applyWetRoads();
     const seatPoints = buildSeatPoints(WORLD_DATA.benches, (x, z) =>
       this.world.collision.groundHeightAt(x, z),
     );
@@ -379,7 +450,9 @@ export class Game {
     window.addEventListener('keydown', this.keyHandler);
 
     this.loop = new GameLoop((deltaSeconds) => {
+      const t0 = performance.now();
       this.update(deltaSeconds);
+      this.perfUpdateMs = performance.now() - t0;
       this.render(deltaSeconds);
     }, config.maxDeltaSeconds);
   }
@@ -447,6 +520,88 @@ export class Game {
     this.inspectCamera = null;
   }
 
+  /** Debug/QA helper: jumps the day-night clock to a given hour (0..24). */
+  public setTimeOfDayHour(hour: number): void {
+    const wrapped = ((hour % 24) + 24) % 24;
+    this.sceneManager.lighting.setHour(wrapped);
+    const nightFactor = this.sceneManager.lighting.getNightFactor();
+    const p = this.player.movement.position;
+    this.nightLights.setNightFactor(nightFactor);
+    this.streetLamps.setNightFactor(nightFactor, { x: p.x, z: p.z }, 1);
+    this.updateWindowLights(nightFactor);
+    if (this.drivingVehicle) {
+      this.vehicles.setLights(nightFactor, this.drivingVehicle.state === 'braking', this.drivingVehicle.state === 'reversing');
+    } else {
+      this.vehicles.setLights(nightFactor, false, false);
+    }
+  }
+
+  /** Debug/QA helper: forces/clears the wet-road overlay (null = automatic night wetness). */
+  public setWetRoads(wet: boolean | null): void {
+    this.wetOverride = wet;
+    this.applyWetRoads();
+  }
+
+  private applyWetRoads(): void {
+    const hour = this.sceneManager.lighting.getHour();
+    const wet = this.wetOverride ?? (hour >= 21 || hour < 6);
+    this.world.collision.surfaceMap?.setWet(wet);
+  }
+
+  /** Debug/QA helper: teleports a vehicle and optionally gives it an initial speed (km/h). */
+  public debugPlaceVehicle(id: string, x: number, z: number, yaw = 0, speedKmh = 0): boolean {
+    const v = this.vehicles.getById(id);
+    if (!v) return false;
+    const p = v.physics.pose;
+    p.x = x;
+    p.z = z;
+    p.yaw = yaw;
+    const speed = speedKmh / 3.6;
+    p.vx = Math.sin(yaw) * speed;
+    p.vz = Math.cos(yaw) * speed;
+    p.speed = speed;
+    p.yawRate = 0;
+    p.steerAngle = 0;
+    p.lateralSpeed = 0;
+    v.syncModel(0);
+    this.syncVehicleColliders();
+    return true;
+  }
+
+  /** Debug/QA helper: selects which vehicle `getDebugState().vehicle` reports on. */
+  public debugSelectVehicle(id: string | null): void {
+    this.debugVehicleId = id;
+  }
+
+  /** Debug/QA helper: puts the player directly into a vehicle (bypasses proximity). */
+  public debugEnterVehicle(id: string): boolean {
+    if (this.drivingVehicle) return false;
+    const car = this.vehicles.forceEnter(id);
+    if (!car) return false;
+    this.beginDriving(car);
+    return true;
+  }
+
+  public debugExitVehicle(): boolean {
+    return this.tryExitVehicle();
+  }
+
+  /** Debug/QA helper: clears damage and restores geometry on every vehicle. */
+  public repairVehicles(): void {
+    this.vehicles.repairAll();
+    this.lastImpact = null;
+    if (this.drivingVehicle) {
+      // Keep the driven car in driving mode after a repair.
+      if (this.drivingVehicle.state !== 'driving') this.drivingVehicle.state = 'driving';
+      this.vehicleHud.update(this.drivingVehicle);
+    }
+  }
+
+  /** Debug/QA helper: nearby NPCs with their state and vehicle-reaction phase. */
+  public debugNearbyNpcs(x: number, z: number, radius = 12): Array<{ id: string; x: number; z: number; state: string; reaction: string | null; active: boolean }> {
+    return this.npcs.debugNearby(x, z, radius);
+  }
+
   private applyGameSettings(next: GameSettingsState): void {
     this.gameSettings = { ...next };
     saveGameSettings(this.gameSettings);
@@ -466,7 +621,11 @@ export class Game {
 
   private ensureAudio(): void {
     const w = window as any;
-    if (w.__angolaAudio?.ctx) { this.applyAudioSettings(); return; }
+    if (w.__angolaAudio?.ctx) {
+      if (w.__angolaAudio.sfx) this.vehicleAudio.attach(w.__angolaAudio.ctx, w.__angolaAudio.sfx);
+      this.applyAudioSettings();
+      return;
+    }
     const Ctx = (window.AudioContext || (window as any).webkitAudioContext);
     if (!Ctx) return;
     const ctx: AudioContext = new Ctx();
@@ -485,6 +644,7 @@ export class Game {
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
     src.connect(lp); lp.connect(ambient); src.start();
     w.__angolaAudio = { ctx, master, ambient, music, sfx };
+    this.vehicleAudio.attach(ctx, sfx);
     this.applyAudioSettings();
   }
 
@@ -560,6 +720,8 @@ export class Game {
     this.navHud.dispose();
     this.wardrobe.dispose();
     this.interiorController.dispose(this.sceneManager.scene);
+    this.vehicleAudio.dispose();
+    this.vehicleHud.dispose();
     this.npcs.dispose();
     this.player.dispose();
     this.cameraController.dispose();
@@ -600,6 +762,14 @@ export class Game {
         geometries: info.memory.geometries,
         textures: info.memory.textures,
       },
+      perf: {
+        fps: this.perfOverlay.getFps() || null,
+        frameMs: this.perfOverlay.getFrameMs(),
+        updateMs: this.perfUpdateMs,
+        npcMs: this.perfNpcMs,
+        physicsMs: this.perfPhysicsMs,
+        renderMs: this.perfRenderMs,
+      },
       navigation: {
         status: nav.status,
         destination: nav.destination ? { x: nav.destination.x, z: nav.destination.z } : null,
@@ -607,36 +777,90 @@ export class Game {
       },
       npcs: (() => {
         const n = this.npcs.getDebugState({ x: this.player.movement.position.x, z: this.player.movement.position.z });
-        return { total: n.total, active: n.active, sleeping: n.sleeping };
+        return {
+          total: n.total,
+          active: n.active,
+          sleeping: n.sleeping,
+          vehicleReacting: n.vehicleReacting ?? 0,
+          dodging: n.dodging ?? 0,
+          startled: n.startled ?? 0,
+          recovering: n.recovering ?? 0,
+          vehicleReactions: n.vehicleReactionCount ?? 0,
+        };
       })(),
       interior: this.interiorController.getActiveId(),
       timeOfDay: this.sceneManager.lighting.getTimeOfDay(),
+      vehicle: (() => {
+        const v = this.drivingVehicle ?? (this.debugVehicleId ? this.vehicles.getById(this.debugVehicleId) : null) ?? this.vehicles.vehicles[0];
+        const pose = v.physics.pose;
+        const snap = v.damage.getSnapshot();
+        const now = performance.now();
+        return {
+          driving: this.drivingVehicle !== null,
+          cameraMode: this.vehicleCameraMode,
+          state: v.state,
+          speedKmh: v.getSpeedKmh(),
+          pose: { x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw },
+          lights: v.model.getLightState(),
+          id: v.id,
+          rpm: pose.rpm,
+          slip: pose.slip,
+          lateralSpeed: pose.lateralSpeed,
+          yawRate: pose.yawRate,
+          steerAngle: pose.steerAngle,
+          surface: pose.surface,
+          damage: snap.state,
+          damageTotal: snap.total,
+          damageRatio: snap.ratio,
+          damageZones: snap.zones,
+          crush: snap.crush,
+          impactCount: v.damage.getImpactCount(),
+          lastImpact: this.lastImpact
+            ? { speed: this.lastImpact.speed, zone: this.lastImpact.zone, colliderId: this.lastImpact.colliderId, colliderType: this.lastImpact.colliderType, ageMs: Math.round(now - this.lastImpact.at) }
+            : null,
+          wet: this.world.collision.surfaceMap?.isWet() ?? false,
+          fleet: this.vehicles.vehicles.map((f) => {
+            const fp = f.physics.pose;
+            return {
+              id: f.id,
+              name: f.config.name,
+              x: fp.x,
+              z: fp.z,
+              yaw: fp.yaw,
+              speedKmh: f.getSpeedKmh(),
+              state: f.state,
+              damage: f.damage.getState(),
+              surface: fp.surface,
+            };
+          }),
+        };
+      })(),
     };
   }
 
   private applyQualitySettings(quality: GraphicsQuality): void {
     this.world.materials.setAnisotropy(quality.anisotropy);
+    this.npcs.applyQuality(quality);
+    this.nightLights.applyQuality({ distanceScale: quality.nightLightDistanceScale, maxLights: quality.maxNightLights });
+    this.streetLamps.applyQuality({ distanceScale: quality.nightLightDistanceScale, maxLights: Math.max(4, Math.floor(quality.maxNightLights * 2)) });
   }
 
-  private syncVehicleCollider(): void {
-    const col = (this as any)._vehicleCollider;
-    const car = this.vehicles.vehicles[0];
-    if (!col || !car) return;
-    if (this.drivingVehicle) {
-      col.minX = 9999; col.maxX = 10000; col.minZ = 9999; col.maxZ = 10000;
-      return;
+  private syncVehicleColliders(): void {
+    for (const car of this.vehicles.vehicles) {
+      const col = this.vehicleColliders.get(car.id);
+      if (!col) continue;
+      const p = car.physics.pose;
+      const hw = car.config.width * 0.55;
+      const hl = car.config.length * 0.55;
+      // axis-aligned footprint approximation based on facing
+      const facingZ = Math.abs(Math.cos(p.yaw)) > Math.abs(Math.sin(p.yaw));
+      const ax = facingZ ? hw : hl;
+      const az = facingZ ? hl : hw;
+      col.minX = p.x - ax;
+      col.maxX = p.x + ax;
+      col.minZ = p.z - az;
+      col.maxZ = p.z + az;
     }
-    const p = car.physics.pose;
-    const hw = car.config.width * 0.55;
-    const hl = car.config.length * 0.55;
-    // axis-aligned footprint approximation based on facing
-    const facingZ = Math.abs(Math.cos(p.yaw)) > Math.abs(Math.sin(p.yaw));
-    const ax = facingZ ? hw : hl;
-    const az = facingZ ? hl : hw;
-    col.minX = p.x - ax;
-    col.maxX = p.x + ax;
-    col.minZ = p.z - az;
-    col.maxZ = p.z + az;
   }
 
   private getVehicleInput() {
@@ -659,27 +883,84 @@ export class Game {
     this.player.input.consumeJump();
     const input = this.getVehicleInput();
     this.vehicles.update(deltaSeconds, input, this.world.collision);
-    this.syncVehicleCollider();
+    this.syncVehicleColliders();
     this.vehicleHud.update(car);
 
-    // camera follow
+    // Lamp state: headlights/DRLs follow nightFactor; brake and reverse lamps
+    // respond to real driving input.
     const p = car.physics.pose;
+    const nightFactor = this.sceneManager.lighting.getNightFactor();
+    const braking = input.handbrake || input.brake || (input.throttle < 0 && p.speed > 0.2);
+    const reversing = p.speed < -0.2;
+    this.vehicles.setLights(nightFactor, braking, reversing);
+
+    // --- Stage 5.3: impacts -> audio, camera shake, QA record ---
+    for (const impact of car.consumeImpacts()) {
+      this.lastImpact = {
+        speed: impact.speed,
+        zone: impact.zone,
+        colliderId: impact.colliderId,
+        colliderType: impact.colliderType,
+        at: performance.now(),
+      };
+      this.vehicleAudio.impact(Math.min(1, impact.speed / 16));
+      this.cameraShakeTrauma = Math.min(1, this.cameraShakeTrauma + Math.max(0.15, Math.min(0.85, impact.speed / 18)));
+    }
+
+    // --- Acceleration for camera pitch (braking dives, acceleration squats) ---
+    const rawAccel = (p.speed - this.prevVehicleSpeed) / Math.max(deltaSeconds, 1 / 240);
+    this.prevVehicleSpeed = p.speed;
+    const accelTarget = Math.max(-12, Math.min(10, rawAccel));
+    this.cameraAccelSmooth += (accelTarget - this.cameraAccelSmooth) * (1 - Math.exp(-5 * deltaSeconds));
+    const accelPitch = Math.max(-8, Math.min(6, this.cameraAccelSmooth));
+
+    // --- Procedural audio (engine rpm/throttle, tyre slip, brake hiss) ---
+    this.vehicleAudio.update({
+      active: true,
+      rpm: p.rpm,
+      maxRpm: car.resolvedConfig.maxRpm,
+      throttle: input.throttle,
+      speed: p.speed,
+      slip: p.slip,
+      braking,
+    });
+
+    // --- Camera: FOV with speed, impact shake, inertia, occlusion ---
+    const camera = this.sceneManager.camera;
+    const speedKmh = car.getSpeedKmh();
+    const targetFov = this.baseCameraFov + Math.min(1, speedKmh / 220) * 8;
+    if (Math.abs(camera.fov - targetFov) > 0.01) {
+      camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-3 * deltaSeconds));
+      camera.updateProjectionMatrix();
+    }
+    this.cameraShakeTime += deltaSeconds;
+    const shake = this.cameraShakeTrauma * this.cameraShakeTrauma;
+    const sx = (Math.sin(this.cameraShakeTime * 43.7) + Math.sin(this.cameraShakeTime * 71.3) * 0.5) * 0.3 * shake;
+    const sy = (Math.sin(this.cameraShakeTime * 37.1 + 1.3) + Math.sin(this.cameraShakeTime * 59.7) * 0.5) * 0.24 * shake;
+    const sz = (Math.sin(this.cameraShakeTime * 49.3 + 0.7) + Math.sin(this.cameraShakeTime * 67.9) * 0.5) * 0.3 * shake;
+
+    // camera follow
     const mode = this.vehicleCameraMode;
     if (mode === 'first') {
-      const eyeX = p.x + Math.sin(p.yaw) * 0.4;
-      const eyeZ = p.z + Math.cos(p.yaw) * 0.4;
-      const eyeY = p.y + 1.25;
-      this.sceneManager.camera.position.set(eyeX, eyeY, eyeZ);
-      this.sceneManager.camera.lookAt(eyeX + Math.sin(p.yaw) * 10, eyeY - 0.2, eyeZ + Math.cos(p.yaw) * 10);
+      // Cockpit view from the driver's eye (left-hand drive: local +X = left).
+      const lx = 0.36;
+      const lz = -0.1;
+      const cosY = Math.cos(p.yaw);
+      const sinY = Math.sin(p.yaw);
+      const eyeX = p.x + lx * cosY + lz * sinY;
+      const eyeZ = p.z - lx * sinY + lz * cosY;
+      const eyeY = p.y + 1.19 - accelPitch * 0.012 + sy;
+      camera.position.set(eyeX + sx, eyeY, eyeZ + sz);
+      camera.lookAt(eyeX + sinY * 10 + sx * 0.4, eyeY - 1.2 + accelPitch * 0.05 + sy * 0.4, eyeZ + cosY * 10 + sz * 0.4);
     } else {
       const dist = 7.5;
       const height = 3.2;
       const behindX = p.x - Math.sin(p.yaw) * dist;
       const behindZ = p.z - Math.cos(p.yaw) * dist;
-      const targetY = p.y + height;
+      const targetY = p.y + height - accelPitch * 0.02;
       const lerp = 1 - Math.exp(-4 * deltaSeconds);
       const desiredPos = { x: behindX, y: targetY, z: behindZ };
-      const lookTarget = { x: p.x + Math.sin(p.yaw) * 2.0, y: p.y + 1.0, z: p.z + Math.cos(p.yaw) * 2.0 };
+      const lookTarget = { x: p.x + Math.sin(p.yaw) * 2.0, y: p.y + 1.0 + accelPitch * 0.045, z: p.z + Math.cos(p.yaw) * 2.0 };
       const occ = resolveCameraOcclusion(lookTarget, desiredPos, this.world.collision.cameraColliders, { padding: 0.35, margin: 0.2 });
       const camPos = occ.hit ? occ.position : desiredPos;
       this.vehicleCameraPos.x += (camPos.x - this.vehicleCameraPos.x) * lerp;
@@ -688,27 +969,35 @@ export class Game {
       this.vehicleCameraLook.x += (lookTarget.x - this.vehicleCameraLook.x) * lerp;
       this.vehicleCameraLook.y += (lookTarget.y - this.vehicleCameraLook.y) * lerp;
       this.vehicleCameraLook.z += (lookTarget.z - this.vehicleCameraLook.z) * lerp;
-      this.sceneManager.camera.position.set(this.vehicleCameraPos.x, this.vehicleCameraPos.y, this.vehicleCameraPos.z);
-      this.sceneManager.camera.lookAt(this.vehicleCameraLook.x, this.vehicleCameraLook.y, this.vehicleCameraLook.z);
+      camera.position.set(this.vehicleCameraPos.x + sx, this.vehicleCameraPos.y + sy, this.vehicleCameraPos.z + sz);
+      camera.lookAt(this.vehicleCameraLook.x + sx * 0.4, this.vehicleCameraLook.y + sy * 0.4, this.vehicleCameraLook.z + sz * 0.4);
     }
 
     // update player logical position to car (so minimap/NPC proximity makes sense)
     this.player.movement.position.x = p.x;
     this.player.movement.position.y = p.y;
     this.player.movement.position.z = p.z;
+    this.player.movement.facingYaw = p.yaw;
   }
 
   private tryEnterVehicle(): boolean {
     const pos = this.player.movement.position;
     const car = this.vehicles.tryEnter({ x: pos.x, z: pos.z });
     if (!car) return false;
+    this.beginDriving(car);
+    return true;
+  }
+
+  private beginDriving(car: Vehicle): void {
     this.drivingVehicle = car;
     this.player.view.object3D.visible = false;
     this.vehicleCameraPos = { x: car.physics.pose.x - Math.sin(car.physics.pose.yaw) * 7.5, y: car.physics.pose.y + 3.2, z: car.physics.pose.z - Math.cos(car.physics.pose.yaw) * 7.5 };
     this.vehicleCameraLook = { x: car.physics.pose.x, y: car.physics.pose.y + 1, z: car.physics.pose.z };
-    this.syncVehicleCollider();
+    this.prevVehicleSpeed = car.physics.pose.speed;
+    this.cameraAccelSmooth = 0;
+    this.cameraShakeTrauma = 0;
+    this.syncVehicleColliders();
     this.vehicleHud.update(car);
-    return true;
   }
 
   private tryExitVehicle(): boolean {
@@ -729,13 +1018,22 @@ export class Game {
     this.player.view.object3D.visible = true;
     this.player.view.setTransform(exit.x, exit.y, exit.z, exit.yaw, exit.y);
     this.cameraController.snapTarget();
-    this.syncVehicleCollider();
+    // Restore camera state owned by driving (FOV, shake, inertia).
+    const camera = this.sceneManager.camera;
+    camera.fov = this.baseCameraFov;
+    camera.updateProjectionMatrix();
+    this.cameraShakeTrauma = 0;
+    this.cameraAccelSmooth = 0;
+    this.prevVehicleSpeed = 0;
+    this.vehicleAudio.update({ active: false, rpm: 0, maxRpm: 1, throttle: 0, speed: 0, slip: 0, braking: false });
+    this.syncVehicleColliders();
     this.vehicleHud.show(false);
     return true;
   }
 
   private update(deltaSeconds: number): void {
     this.updatePerfOverlay(deltaSeconds);
+    this.cameraShakeTrauma = Math.max(0, this.cameraShakeTrauma - deltaSeconds * 1.35);
     const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen();
     this.playerHud.setVisible(!this.map.isOpen);
     this.map.setMinimapVisible(!this.map.isOpen);
@@ -768,6 +1066,7 @@ export class Game {
     }
     const seated = this.seatController.isSeated();
 
+    const physicsT0 = performance.now();
     if (this.drivingVehicle) {
       if (!modalOpen) this.updateDriving(deltaSeconds);
       else this.vehicleHud.update(this.drivingVehicle);
@@ -788,6 +1087,7 @@ export class Game {
       );
       this.player.animation.update(deltaSeconds, { grounded: true, verticalVelocity: 0, horizontalSpeed: 0 });
     }
+    this.perfPhysicsMs = performance.now() - physicsT0;
     const pos = this.player.movement.position;
     const inside = this.interiorController.isInside();
     const moving = this.player.movement.horizontalSpeed > 0.2;
@@ -795,10 +1095,25 @@ export class Game {
     const resting = seated || inside;
     this.playerNeeds.update(deltaSeconds, { running, resting, moving });
     this.sceneManager.lighting.tick(deltaSeconds, 1.25); // 30min real = 24h jogo (75s por hora de jogo)
+    this.applyWetRoads();
     const nightFactor = this.sceneManager.lighting.getNightFactor();
     this.nightLights.setNightFactor(nightFactor);
-    this.streetLamps.setNightFactor(nightFactor);
+    this.streetLamps.setNightFactor(nightFactor, { x: pos.x, z: pos.z }, deltaSeconds);
     this.updateWindowLights(nightFactor);
+    if (!this.drivingVehicle) {
+      // Keep parked vehicles settled and their damage visuals in sync.
+      const p0 = performance.now();
+      this.vehicles.update(deltaSeconds, { throttle: 0, steer: 0, brake: false, handbrake: true }, this.world.collision);
+      this.syncVehicleColliders();
+      this.perfPhysicsMs += performance.now() - p0;
+      this.vehicles.setLights(nightFactor, false, false);
+      this.vehicleAudio.update({ active: false, rpm: 0, maxRpm: 1, throttle: 0, speed: 0, slip: 0, braking: false });
+      const cam = this.sceneManager.camera;
+      if (Math.abs(cam.fov - this.baseCameraFov) > 0.01) {
+        cam.fov += (this.baseCameraFov - cam.fov) * (1 - Math.exp(-3 * deltaSeconds));
+        cam.updateProjectionMatrix();
+      }
+    }
     const hour = this.sceneManager.lighting.getHour();
     const totalMinutes = Math.floor(((hour % 24) + 24) % 24 * 60);
     const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
@@ -809,7 +1124,13 @@ export class Game {
       weatherLabel,
       locationLabel: inside ? (this.interiorController.getActive()?.definition.name ?? 'Interior') : 'Prenda, Luanda',
     });
-    this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, { paused: inside, timeOfDay: this.sceneManager.lighting.getTimeOfDay() });
+    const npcT0 = performance.now();
+    this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, {
+      paused: inside,
+      timeOfDay: this.sceneManager.lighting.getTimeOfDay(),
+      vehicleThreats: inside ? undefined : this.vehicles.getThreats(),
+    });
+    this.perfNpcMs = performance.now() - npcT0;
     this.updateNightApproaches(deltaSeconds, pos);
 
     // Interior exit/furniture prompts vs. world prompts and navigation.
@@ -819,7 +1140,7 @@ export class Game {
       if (seated || this.activeRooftopId) {
         this.navigation.cancel();
       } else {
-        this.navigation.update({ x: pos.x, z: pos.z });
+        this.navigation.update({ x: pos.x, z: pos.z }, this.drivingVehicle ? 'vehicle' : 'pedestrian');
       }
       this.updateWorldInteractionPrompt();
     }
@@ -833,10 +1154,11 @@ export class Game {
       ? { x: session.exitTarget.x, z: session.exitTarget.z }
       : { x: pos.x, z: pos.z };
     const elevated = !inside && this.activeRooftopId !== null;
+    const markerYaw = this.drivingVehicle ? this.drivingVehicle.physics.pose.yaw : this.player.movement.facingYaw;
     this.map.update({
       playerX: mapPosition.x,
       playerZ: mapPosition.z,
-      playerYaw: this.player.movement.facingYaw,
+      playerYaw: markerYaw,
       destination: inside ? null : nav.destination,
       route: inside ? [] : nav.route,
       status: inside ? 'idle' : nav.status,
@@ -849,8 +1171,9 @@ export class Game {
 
     // Discreet navigation HUD (hidden while the map modal is open or in interior).
     const navTarget = inside ? null : pickNavigationTarget(nav.route, nav.destination);
+    const facingYaw = this.drivingVehicle ? this.drivingVehicle.physics.pose.yaw : this.cameraController.yaw;
     const bearing = navTarget && nav.status === 'active'
-      ? navigationBearing(pos.x, pos.z, navTarget, this.cameraController.yaw)
+      ? navigationBearing(pos.x, pos.z, navTarget, facingYaw)
       : null;
     const showHud = !this.map.isOpen && !inside && nav.status !== 'idle' && nav.destination !== null;
     this.navHud.update({
@@ -861,6 +1184,8 @@ export class Game {
       bearing,
       elevated,
       insideInterior: inside,
+      mode: nav.mode,
+      instruction: nav.instruction,
     });
 
     const camera = this.sceneManager.camera;
@@ -1337,11 +1662,20 @@ export class Game {
       textures: info.memory.textures,
       meshes: this.world.stats.meshCount,
       quality: this.quality.label,
+      updateMs: this.perfUpdateMs,
+      npcMs: this.perfNpcMs,
+      physicsMs: this.perfPhysicsMs,
+      renderMs: this.perfRenderMs,
+      npcsActive: this.npcs.registry.list().reduce((n, c) => n + (c.isActive() ? 1 : 0), 0),
+      npcsTotal: this.npcs.registry.size(),
+      vehicles: this.vehicles.vehicles.length,
     });
   }
 
   private render(deltaSeconds: number): void {
+    const t0 = performance.now();
     this.sceneManager.render(deltaSeconds);
+    this.perfRenderMs = performance.now() - t0;
   }
 }
 

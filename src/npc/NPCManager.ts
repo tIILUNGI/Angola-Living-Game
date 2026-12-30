@@ -3,7 +3,8 @@ import { Group } from 'three';
 import type { NavigationGrid } from '../navigation/NavigationGrid';
 import type { StaticCollisionWorld } from '../physics/StaticCollisionWorld';
 import type { SeatPoint, SeatRegistry } from '../systems/SeatSystem';
-import { NPCController } from './NPCController';
+import { NPCController, type NPCVehicleReactionRelease } from './NPCController';
+import { assessVehicleThreat, type VehicleThreat } from './NPCVehicleReaction';
 import { DEFAULT_NPC_CONFIGURATION, resolveNPCConfiguration, type NPCConfiguration, type NPCDensityProfile } from './NPCConfiguration';
 import { NPCRegistry } from './NPCRegistry';
 import { createNPCSharedResources, type NPCSharedResources } from './NPCRig';
@@ -31,6 +32,12 @@ export interface NPCDebugState {
   readonly mid?: number;
   readonly groups?: number;
   readonly queued?: number;
+  /** Stage 5.3: NPCs currently reacting to a vehicle threat. */
+  readonly vehicleReacting?: number;
+  readonly dodging?: number;
+  readonly startled?: number;
+  readonly recovering?: number;
+  readonly vehicleReactionCount?: number;
 }
 
 function mulberry32(seed: number): () => number {
@@ -70,7 +77,7 @@ export class NPCManager {
   private readonly grid: NavigationGrid;
   private readonly seatRegistry: SeatRegistry;
   private readonly seats: readonly SeatPoint[];
-  private readonly config: NPCConfiguration;
+  private config: NPCConfiguration;
   private readonly rand: () => number;
   private disposed = false;
   private socialCooldown = 2;
@@ -82,6 +89,18 @@ export class NPCManager {
   private readonly activityRegistry = new NPCActivityPointRegistry();
   private activityCooldown = 5;
   private readonly nightDeactivated = new Set<string>();
+  private cachedById: Map<string, NPCController> | null = null;
+
+  public applyQuality(q: { npcActiveRadius: number; npcMaxActive: number; npcFarUpdateInterval: number }): void {
+    const sleepRadius = Math.max(q.npcActiveRadius + 12, Math.round(q.npcActiveRadius * 1.6));
+    this.config = {
+      ...this.config,
+      activeRadius: q.npcActiveRadius,
+      sleepRadius,
+      maxActive: q.npcMaxActive,
+      farUpdateInterval: q.npcFarUpdateInterval,
+    };
+  }
 
   public constructor(options: NPCManagerOptions) {
     const density = options.density ?? options.config?.density ?? DEFAULT_NPC_CONFIGURATION.density;
@@ -154,15 +173,32 @@ export class NPCManager {
     return npc;
   }
 
-  public update(dt: number, playerPosition: { x: number; z: number }, options?: { paused?: boolean; timeOfDay?: 'morning' | 'afternoon' | 'dusk' | 'night' }): void {
+  public update(
+    dt: number,
+    playerPosition: { x: number; z: number },
+    options?: {
+      paused?: boolean;
+      timeOfDay?: 'morning' | 'afternoon' | 'dusk' | 'night';
+      /** Stage 5.3 Phase F: nearby vehicle threats for pedestrian reactions. */
+      vehicleThreats?: readonly VehicleThreat[];
+    },
+  ): void {
     if (this.disposed) return;
     if (options?.paused) return;
     const list = this.registry.list();
-    const neighbors = list.map((n) => {
+    if (!this.cachedById) {
+      this.cachedById = new Map(list.map((n) => [n.id, n] as const));
+    }
+    const threats = options?.vehicleThreats;
+    if (threats && threats.length > 0) this.updateVehicleThreats(list, threats);
+    // Build neighbor list only from active NPCs (sleeping NPCs don't need to avoid or be avoided).
+    const neighbors: { id: string; x: number; z: number }[] = [];
+    for (const n of list) {
+      if (!n.isActive()) continue;
       const p = n.getPosition();
-      return { id: n.id, x: p.x, z: p.z };
-    });
-    const byId = new Map(list.map((n) => [n.id, n] as const));
+      neighbors.push({ id: n.id, x: p.x, z: p.z });
+    }
+    const byId = this.cachedById;
     const ctx = {
       grid: this.grid,
       world: this.world,
@@ -185,6 +221,66 @@ export class NPCManager {
     this.updateReactions(list, playerPosition);
     this.updateCommerce(dt, list, options?.timeOfDay ?? 'morning');
     this.updateDayNightPopulation(list, options?.timeOfDay ?? 'morning', playerPosition);
+  }
+
+  /**
+   * Stage 5.3 Phase F: evaluates every active pedestrian against the vehicle
+   * threats, interrupts whatever they were doing and starts a startle/dodge
+   * reaction; neighbours of a dodging pedestrian flinch as well.
+   */
+  private updateVehicleThreats(list: readonly NPCController[], threats: readonly VehicleThreat[]): void {
+    const dodgers: NPCController[] = [];
+    for (const npc of list) {
+      if (!npc.isActive()) continue;
+      const pos = npc.getPosition();
+      const assessment = assessVehicleThreat(pos.x, pos.z, threats);
+      if (!assessment) continue;
+      // Only a startled NPC can escalate; mid-dodge/recover keep their timers.
+      if (npc.isInVehicleReaction() && npc.getVehicleReaction() !== 'startle') continue;
+      if (!assessment.dodge && assessment.urgency < 0.18) continue;
+      const wasReacting = npc.isInVehicleReaction();
+      const release = npc.reactToVehicle(assessment);
+      if (release) this.releaseNpcRegistrations(npc, release);
+      if (!wasReacting && assessment.dodge) dodgers.push(npc);
+    }
+    if (dodgers.length === 0) return;
+    for (const npc of list) {
+      if (!npc.isActive() || npc.isInVehicleReaction()) continue;
+      const pos = npc.getPosition();
+      for (const dodger of dodgers) {
+        if (dodger === npc) continue;
+        const dp = dodger.getPosition();
+        if (Math.hypot(pos.x - dp.x, pos.z - dp.z) > 3.4) continue;
+        const release = npc.reactToVehicle({
+          vehicleId: dodger.getVehicleReactionVehicleId() ?? '',
+          vehicleX: dp.x,
+          vehicleZ: dp.z,
+          timeToImpact: 99,
+          lateral: 0,
+          urgency: 0.4,
+          dodge: false,
+          dodgeX: 0,
+          dodgeZ: 0,
+          dodgeDistance: 0,
+        });
+        if (release) this.releaseNpcRegistrations(npc, release);
+        break;
+      }
+    }
+  }
+
+  private releaseNpcRegistrations(npc: NPCController, release: NPCVehicleReactionRelease): void {
+    if (release.queuePointId) this.queues.leave(npc.id);
+    if (release.activityPointId) {
+      this.activityRegistry.vacate(release.activityPointId, npc.id);
+      const point = this.activityPoints.find((pp) => pp.id === release.activityPointId);
+      if (point?.seatId) this.seatRegistry.vacate(point.seatId, npc.id);
+    }
+    if (release.seatId) this.seatRegistry.vacate(release.seatId, npc.id);
+    if (release.socialPartnerId) {
+      const partner = this.registry.get(release.socialPartnerId);
+      partner?.clearSocialPartner(npc.id);
+    }
   }
 
   private updateDayNightPopulation(list: readonly NPCController[], timeOfDay: 'morning' | 'afternoon' | 'dusk' | 'night', playerPosition: { x: number; z: number }): void {
@@ -566,7 +662,33 @@ export class NPCManager {
         active += 1;
       }
     }
-    return { total: this.registry.size(), active, sleeping, states, mid, groups: new Set(this.registry.list().map(n=>n.getGroupId()).filter(Boolean)).size, queued: this.registry.list().filter(n=>n.isInQueue()).length } as NPCDebugState;
+    let vehicleReacting = 0;
+    let dodging = 0;
+    let startled = 0;
+    let recovering = 0;
+    let vehicleReactionCount = 0;
+    for (const npc of this.registry.list()) {
+      const r = npc.getVehicleReaction();
+      if (r) {
+        vehicleReacting += 1;
+        if (r === 'dodge') dodging += 1;
+        else if (r === 'startle') startled += 1;
+        else recovering += 1;
+      }
+      vehicleReactionCount += npc.getVehicleReactionCount();
+    }
+    return { total: this.registry.size(), active, sleeping, states, mid, groups: new Set(this.registry.list().map(n=>n.getGroupId()).filter(Boolean)).size, queued: this.registry.list().filter(n=>n.isInQueue()).length, vehicleReacting, dodging, startled, recovering, vehicleReactionCount } as NPCDebugState;
+  }
+
+  /** QA helper: snapshot of nearby NPCs with their reaction phase. */
+  public debugNearby(x: number, z: number, radius: number): Array<{ id: string; x: number; z: number; state: string; reaction: string | null; active: boolean }> {
+    const out: Array<{ id: string; x: number; z: number; state: string; reaction: string | null; active: boolean }> = [];
+    for (const npc of this.registry.list()) {
+      const p = npc.getPosition();
+      if (Math.hypot(p.x - x, p.z - z) > radius) continue;
+      out.push({ id: npc.id, x: p.x, z: p.z, state: npc.getState(), reaction: npc.getVehicleReaction(), active: npc.isActive() });
+    }
+    return out;
   }
 
   public dispose(): void {

@@ -6,6 +6,14 @@ export class StreetLamps {
   public readonly group = new Group();
   private readonly bulbs: MeshStandardMaterial[] = [];
   private readonly lights: PointLight[] = [];
+  private readonly lightPositions: { x: number; z: number }[] = [];
+  private nightFactor = 0;
+  private maxLights = 999;
+  private distanceScale = 1;
+  private enabledMask: boolean[] | null = null;
+  private lastCullX = NaN;
+  private lastCullZ = NaN;
+  private cullAccum = 999;
 
   public constructor(defs: readonly StreetLampDef[]) {
     this.group.name = 'street-lamps';
@@ -30,6 +38,7 @@ export class StreetLamps {
       pl.castShadow = false;
       g.add(pl);
       this.lights.push(pl);
+      this.lightPositions.push({ x: def.x + Math.cos(def.yaw ?? 0) * 0.55, z: def.z - Math.sin(def.yaw ?? 0) * 0.55 });
       this.group.add(g);
     }
     // store shared geos/materials for disposal? simple: keep refs
@@ -37,10 +46,37 @@ export class StreetLamps {
     (this as any)._mats = [poleMat, lampMat, ...this.bulbs];
   }
 
-  public setNightFactor(factor: number): void {
-    const f = Math.max(0, Math.min(1, factor));
-    for (const b of this.bulbs) b.emissiveIntensity = f * 2.2;
-    for (const l of this.lights) { l.intensity = f * 3.8; l.visible = f > 0.02; }
+  public applyQuality(opts: { distanceScale: number; maxLights: number }): void {
+    this.distanceScale = opts.distanceScale;
+    this.maxLights = opts.maxLights;
+  }
+
+  public setNightFactor(factor: number, playerPos?: { x: number; z: number }, dt = 0): void {
+    this.nightFactor = Math.max(0, Math.min(1, factor));
+    const f = this.nightFactor;
+    this.cullAccum += dt;
+    // Select closest lights to player when there is a budget.
+    if (playerPos && this.maxLights < this.lights.length) {
+      const moved = Number.isNaN(this.lastCullX) || Math.hypot(playerPos.x - this.lastCullX, playerPos.z - this.lastCullZ) > 6;
+      if (moved || this.cullAccum >= 1.0 || !this.enabledMask) {
+        this.cullAccum = 0;
+        this.lastCullX = playerPos.x;
+        this.lastCullZ = playerPos.z;
+        const scored = this.lightPositions.map((p, i) => ({ i, d: (p.x - playerPos.x) ** 2 + (p.z - playerPos.z) ** 2 }));
+        scored.sort((a, b) => a.d - b.d);
+        this.enabledMask = new Array(this.lights.length).fill(false);
+        for (let k = 0; k < Math.min(this.maxLights, scored.length); k++) this.enabledMask[scored[k]!.i] = true;
+      }
+    } else {
+      this.enabledMask = null;
+    }
+    for (let i = 0; i < this.lights.length; i++) {
+      const on = f > 0.02 && (this.enabledMask ? this.enabledMask[i] : true);
+      this.bulbs[i]!.emissiveIntensity = on ? f * 2.2 : 0;
+      this.lights[i]!.distance = 26 * this.distanceScale;
+      this.lights[i]!.intensity = on ? f * 3.8 : 0;
+      this.lights[i]!.visible = on;
+    }
   }
 
   public dispose(): void {

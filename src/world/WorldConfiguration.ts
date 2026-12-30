@@ -20,6 +20,16 @@ export interface GraphicsQuality {
   /** Fraction of optional foliage clusters that are visible. */
   readonly foliageDetail: number;
   readonly fog: boolean;
+  /** NPCs farther than this from the player are deactivated (meters). */
+  readonly npcActiveRadius: number;
+  /** Hard cap for active NPCs near the player. */
+  readonly npcMaxActive: number;
+  /** How often (seconds) far NPCs receive full updates (near NPCs: every frame). */
+  readonly npcFarUpdateInterval: number;
+  /** Scales night point-light distance (0 disables non-essential lights). */
+  readonly nightLightDistanceScale: number;
+  /** Max dynamic night lights enabled (closest to player). */
+  readonly maxNightLights: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityLevel, GraphicsQuality>> = {
@@ -33,6 +43,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, GraphicsQuality>> = 
     anisotropy: 1,
     foliageDetail: 0.55,
     fog: true,
+    npcActiveRadius: 28,
+    npcMaxActive: 8,
+    npcFarUpdateInterval: 0.35,
+    nightLightDistanceScale: 0.7,
+    maxNightLights: 6,
   },
   medium: {
     level: 'medium',
@@ -44,6 +59,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, GraphicsQuality>> = 
     anisotropy: 1,
     foliageDetail: 0.8,
     fog: true,
+    npcActiveRadius: 40,
+    npcMaxActive: 12,
+    npcFarUpdateInterval: 0.2,
+    nightLightDistanceScale: 1,
+    maxNightLights: 12,
   },
   high: {
     level: 'high',
@@ -55,10 +75,15 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, GraphicsQuality>> = 
     anisotropy: 4,
     foliageDetail: 1,
     fog: true,
+    npcActiveRadius: 55,
+    npcMaxActive: 18,
+    npcFarUpdateInterval: 0.1,
+    nightLightDistanceScale: 1,
+    maxNightLights: 12,
   },
 };
 
-export const DEFAULT_QUALITY_LEVEL: QualityLevel = 'medium';
+export const DEFAULT_QUALITY_LEVEL: QualityLevel = 'low';
 
 export function isQualityLevel(value: string | null | undefined): value is QualityLevel {
   return value === 'low' || value === 'medium' || value === 'high';

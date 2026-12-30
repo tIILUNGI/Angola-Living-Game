@@ -1,11 +1,16 @@
-﻿import type { NPCDefinition } from './NPCTypes';
+﻿import type { NPCAppearance, NPCDefinition } from './NPCTypes';
 
 /**
  * Ambient Prenda NPC population (controlled, deterministic).
  * Positions are on public circulation areas near known Prenda anchors.
  * Runtime spawn validation skips any point that is not walkable/safe.
+ *
+ * Stage 5.2: the base entries below keep their ids, spawn points, routines and
+ * personalities. `VISUAL_OVERRIDES` (at the bottom of this file) enriches each
+ * appearance with silhouette, build, garments, hair and accessories so the
+ * crowd reads as contemporary Luanda residents instead of uniform mannequins.
  */
-export const PRENDA_NPC_DEFINITIONS: readonly NPCDefinition[] = [
+const BASE_NPC_DEFINITIONS: readonly NPCDefinition[] = [
   {
     id: 'npc-banga-1',
     name: 'Vendedor Banga',
@@ -184,3 +189,45 @@ export const PRENDA_NPC_DEFINITIONS: readonly NPCDefinition[] = [
     personality: { sociability: 0.35, movement: 0.25, talkativeness: 0.3, sitsOften: 0.1, commerceInterest: 0.05, curiosity: 0.35, environmentAttention: 0.9 }
   }
 ];
+
+/**
+ * Stage 5.2 visual overrides, keyed by NPC id. Only appearance fields are
+ * touched; everything else about the NPC (spawn, routine, personality) comes
+ * from the base definition. Diversity goals: mixed silhouettes and builds,
+ * contemporary Angolan casual/work/nightlife clothing (tees, blouses, hoodies,
+ * jackets, workwear, dresses), wax-print capulanas used as skirts/wraps, and
+ * varied hair (short, buzz, afro, braids, locs, bun, wrap, bald, cap).
+ */
+const VISUAL_OVERRIDES: Record<string, Partial<NPCAppearance>> = {
+  'npc-banga-1': { silhouette: 'masculine', build: 'stocky', outfit: 'workwear', sleeves: 'short', bottoms: 'pants', pattern: 'solid', hairStyle: 'buzz', facialHair: 'goatee', accessories: ['apron', 'watch'], ageGroup: 'adult' },
+  'npc-banga-2': { silhouette: 'feminine', build: 'regular', outfit: 'blouse', sleeves: 'long', bottoms: 'skirt', pattern: 'stripe', hairStyle: 'afro', accessories: ['bag', 'earrings'], ageGroup: 'adult' },
+  'npc-banga-3': { silhouette: 'masculine', build: 'slim', outfit: 'tee', sleeves: 'short', bottoms: 'shorts', pattern: 'solid', hairStyle: 'buzz', accessories: ['watch', 'necklace'], ageGroup: 'young' },
+  'npc-banga-4': { silhouette: 'feminine', build: 'curvy', outfit: 'blouse', sleeves: 'short', bottoms: 'capulana', pattern: 'capulana', hairStyle: 'wrap', accessories: ['apron', 'earrings'], ageGroup: 'adult' },
+  'npc-cantina-1': { silhouette: 'masculine', build: 'regular', outfit: 'tee', sleeves: 'short', bottoms: 'jeans', pattern: 'solid', hairStyle: 'short', accessories: ['watch'], ageGroup: 'adult' },
+  'npc-cantina-2': { silhouette: 'masculine', build: 'stocky', outfit: 'workwear', sleeves: 'long', bottoms: 'pants', pattern: 'solid', hairStyle: 'buzz', facialHair: 'full', accessories: ['watch'], ageGroup: 'adult' },
+  'npc-cantina-3': { silhouette: 'masculine', build: 'slim', outfit: 'tee', sleeves: 'short', bottoms: 'jeans', pattern: 'stripe', hairStyle: 'locs', accessories: ['bag'], ageGroup: 'young' },
+  'npc-cantina-4': { silhouette: 'masculine', build: 'regular', outfit: 'jacket', sleeves: 'long', bottoms: 'pants', pattern: 'solid', hairStyle: 'short', facialHair: 'mustache', accessories: ['cap', 'glasses'], ageGroup: 'elder' },
+  'npc-lote11-1': { silhouette: 'feminine', build: 'regular', outfit: 'blouse', sleeves: 'short', bottoms: 'skirt', pattern: 'solid', hairStyle: 'bun', accessories: ['necklace', 'earrings'], ageGroup: 'adult' },
+  'npc-lote11-2': { silhouette: 'masculine', build: 'regular', outfit: 'workwear', sleeves: 'short', bottoms: 'pants', pattern: 'solid', hairStyle: 'short', facialHair: 'goatee', accessories: ['watch'], ageGroup: 'adult' },
+  'npc-lote11-3': { silhouette: 'feminine', build: 'slim', outfit: 'tee', sleeves: 'short', bottoms: 'jeans', pattern: 'solid', hairStyle: 'afro', accessories: ['bag', 'earrings'], ageGroup: 'young' },
+  'npc-praca-1': { silhouette: 'feminine', build: 'regular', outfit: 'dress', sleeves: 'short', bottoms: 'skirt', pattern: 'solid', hairStyle: 'braids', accessories: ['bag', 'earrings'], ageGroup: 'adult' },
+  'npc-praca-2': { silhouette: 'masculine', build: 'regular', outfit: 'jacket', sleeves: 'long', bottoms: 'pants', pattern: 'solid', hairStyle: 'short', facialHair: 'full', accessories: ['cap', 'glasses'], ageGroup: 'elder' },
+  'npc-praca-3': { silhouette: 'masculine', build: 'slim', outfit: 'tee', sleeves: 'short', bottoms: 'jeans', pattern: 'solid', hairStyle: 'afro', accessories: ['necklace'], ageGroup: 'young' },
+  'npc-rua-1': { silhouette: 'masculine', build: 'regular', outfit: 'hoodie', sleeves: 'long', bottoms: 'jeans', pattern: 'solid', hairStyle: 'buzz', facialHair: 'goatee', accessories: ['watch'], ageGroup: 'adult' },
+  'npc-rua-2': { silhouette: 'masculine', build: 'stocky', outfit: 'workwear', sleeves: 'long', bottoms: 'pants', pattern: 'solid', hairStyle: 'short', accessories: ['watch'], ageGroup: 'adult' },
+  'npc-rua-3': { silhouette: 'feminine', build: 'slim', outfit: 'tee', sleeves: 'short', bottoms: 'shorts', pattern: 'solid', hairStyle: 'locs', accessories: ['earrings', 'bangles', 'glasses'], ageGroup: 'young' },
+  'npc-rua-4': { silhouette: 'feminine', build: 'regular', outfit: 'blouse', sleeves: 'long', bottoms: 'capulana', pattern: 'capulana', hairStyle: 'wrap', accessories: ['bag', 'earrings'], ageGroup: 'adult' },
+  'npc-rua-5': { silhouette: 'feminine', build: 'curvy', outfit: 'dress', sleeves: 'short', bottoms: 'skirt', pattern: 'stripe', hairStyle: 'bun', accessories: ['bag', 'glasses', 'earrings'], ageGroup: 'elder' },
+  'npc-rua-6': { silhouette: 'masculine', build: 'stocky', outfit: 'workwear', sleeves: 'short', bottoms: 'pants', pattern: 'solid', hairStyle: 'buzz', facialHair: 'full', accessories: ['cap', 'watch'], ageGroup: 'adult' },
+  'npc-noite-1': { silhouette: 'feminine', build: 'curvy', outfit: 'dress', sleeves: 'short', bottoms: 'skirt', pattern: 'stripe', hairStyle: 'braids', accessories: ['earrings', 'necklace', 'bag'], ageGroup: 'adult' },
+  'npc-noite-2': { silhouette: 'feminine', build: 'regular', outfit: 'blouse', sleeves: 'long', bottoms: 'jeans', pattern: 'solid', hairStyle: 'bun', accessories: ['earrings', 'watch', 'necklace'], ageGroup: 'adult' },
+  'npc-noite-3': { silhouette: 'masculine', build: 'regular', outfit: 'hoodie', sleeves: 'long', bottoms: 'pants', pattern: 'solid', hairStyle: 'buzz', accessories: ['watch'], ageGroup: 'adult' },
+  'npc-noite-4': { silhouette: 'masculine', build: 'stocky', outfit: 'jacket', sleeves: 'long', bottoms: 'jeans', pattern: 'solid', hairStyle: 'short', facialHair: 'goatee', accessories: ['cap'], ageGroup: 'adult' },
+  'npc-noite-5': { silhouette: 'masculine', build: 'slim', outfit: 'tee', sleeves: 'short', bottoms: 'jeans', pattern: 'solid', hairStyle: 'locs', accessories: ['necklace'], ageGroup: 'young' },
+  'npc-noite-6': { silhouette: 'masculine', build: 'slim', outfit: 'hoodie', sleeves: 'long', bottoms: 'shorts', pattern: 'solid', hairStyle: 'buzz', accessories: ['cap', 'watch'], ageGroup: 'young' },
+};
+
+export const PRENDA_NPC_DEFINITIONS: readonly NPCDefinition[] = BASE_NPC_DEFINITIONS.map((def) => {
+  const visual = VISUAL_OVERRIDES[def.id];
+  return visual ? { ...def, appearance: { ...def.appearance, ...visual } } : def;
+});

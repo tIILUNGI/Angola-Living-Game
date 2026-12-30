@@ -101,6 +101,31 @@ export interface NPCSpawnPoint {
   readonly canSit?: boolean;
 }
 
+export type NPCHairStyle =
+  | 'short'
+  | 'buzz'
+  | 'afro'
+  | 'cap'
+  | 'braids'
+  | 'locs'
+  | 'bun'
+  | 'wrap'
+  | 'bald';
+
+export type NPCOutfit = 'tee' | 'blouse' | 'hoodie' | 'jacket' | 'dress' | 'workwear';
+export type NPCSleeves = 'short' | 'long' | 'none';
+export type NPCBottoms = 'pants' | 'jeans' | 'shorts' | 'skirt' | 'capulana';
+export type NPCSilhouette = 'feminine' | 'masculine' | 'neutral';
+export type NPCPattern = 'solid' | 'stripe' | 'capulana';
+export type NPCFacialHair = 'none' | 'goatee' | 'mustache' | 'full';
+export type NPCAccessory = 'bag' | 'cap' | 'apron' | 'glasses' | 'headwrap' | 'scarf' | 'earrings' | 'necklace' | 'watch' | 'bangles';
+export type NPCAgeGroupStyle = 'young' | 'adult' | 'elder';
+
+/**
+ * Stage 5.2 appearance descriptor. Existing fields stay untouched so older
+ * definitions/tests keep working; the new optional fields drive the richer
+ * NPC avatar builder (silhouette, garments, hair, print textiles, accessories).
+ */
 export interface NPCAppearance {
   readonly skinColor: number;
   readonly shirtColor: number;
@@ -108,10 +133,22 @@ export interface NPCAppearance {
   readonly shoesColor: number;
   readonly hairColor: number;
   readonly accentColor?: number;
-  readonly hairStyle?: 'short' | 'buzz' | 'afro' | 'cap';
-  readonly accessory?: 'none' | 'bag' | 'cap' | 'apron';
+  readonly hairStyle?: NPCHairStyle;
+  /** Legacy single accessory (kept for compatibility). */
+  readonly accessory?: 'none' | NPCAccessory;
+  /** Additional accessories; merged with `accessory` and `glasses`. */
+  readonly accessories?: readonly NPCAccessory[];
+  readonly glasses?: boolean;
+  readonly outfit?: NPCOutfit;
+  readonly sleeves?: NPCSleeves;
+  readonly bottoms?: NPCBottoms;
+  readonly silhouette?: NPCSilhouette;
+  readonly pattern?: NPCPattern;
+  readonly facialHair?: NPCFacialHair;
+  readonly ageGroup?: NPCAgeGroupStyle;
   readonly heightScale?: number;
   readonly bulkScale?: number;
+  readonly build?: 'slim' | 'regular' | 'stocky' | 'curvy';
 }
 
 export interface NPCDefinition {

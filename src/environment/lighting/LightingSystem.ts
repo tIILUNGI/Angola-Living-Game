@@ -310,6 +310,8 @@ export class LightingSystem {
   }
 
   /** Advances in-game clock. minutesPerGameHour controls speed (GTA-like feel). */
+  private lastShadowHour = -999;
+
   public tick(dt: number, minutesPerGameHour = 1): void {
     const safeDt = Math.min(Math.max(0, dt), 0.25); // avoid jumps on tab inactive / hitch
     const hoursPerSecond = 1 / Math.max(0.1, minutesPerGameHour * 60);
@@ -363,7 +365,14 @@ export class LightingSystem {
       this.scene.fog.near = lerp(45, this.config.fogNear, dayFactor);
       this.scene.fog.far = lerp(180, this.config.fogFar, dayFactor);
     }
-    this.requestShadowRefresh();
+    // Shadow map is expensive: refresh on meaningful sun movement only (every
+    // ~10 in-game minutes) or when explicitly requested (quality/time jump).
+    const hourDelta = Math.abs(this.hour - this.lastShadowHour);
+    const wrappedDelta = Math.min(hourDelta, 24 - hourDelta);
+    if (this.lastShadowHour < -100 || wrappedDelta >= 0.1667) {
+      this.lastShadowHour = this.hour;
+      this.requestShadowRefresh();
+    }
   }
 
   /** Current day/night phase applied to sun, sky, fill lights and fog. */

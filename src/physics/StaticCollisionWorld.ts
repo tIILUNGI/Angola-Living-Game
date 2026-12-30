@@ -1,5 +1,6 @@
 import type { Aabb3D } from './CameraCollision';
 import type { CollisionResult, PhysicsWorld, Vector3Like } from './PhysicsWorld';
+import type { SurfaceMap } from '../vehicles/surfaces/VehicleSurface';
 import { pointInRect, type Rect } from '../world/WorldCoordinates';
 
 export interface BoxCollider {
@@ -48,6 +49,11 @@ export class StaticCollisionWorld implements PhysicsWorld {
   private readonly circles: CircleCollider[] = [];
   private readonly groundRegions: GroundRegion[] = [];
   private readonly cameraBoxes: Aabb3D[] = [];
+  /**
+   * Optional driving-surface map derived from the district geography. Owned by
+   * the world builder; null in tests/flat worlds (vehicles default to asphalt).
+   */
+  public surfaceMap: SurfaceMap | null = null;
 
   public constructor(options: StaticCollisionWorldOptions) {
     this.halfExtent = options.halfExtent;

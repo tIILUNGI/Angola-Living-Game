@@ -18,7 +18,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettingsState = {
   sfxVolume: 0.8,
   ambientVolume: 0.7,
   brightness: 1.0,
-  quality: 'medium',
+  quality: 'low',
   showFps: false,
   cameraSensitivity: 1.0,
   keyBindings: { ...DEFAULT_KEY_BINDINGS },

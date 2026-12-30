@@ -1,21 +1,145 @@
-import type { VehicleConfig } from './VehicleTypes';
+import type { VehicleCategory, VehicleConfig } from './VehicleTypes';
 
+/**
+ * Stage 5.3 vehicle catalog. Handling values are configured per vehicle:
+ * mass, power, drag, grip, drift, handbrake, structural strength and damage
+ * profile. `VehiclePhysics` resolves them through `resolveVehicleConfig`.
+ */
 export const COMPACT_SEDAN: VehicleConfig = {
   id: 'compact-sedan',
   name: 'Sedan Urbano',
+  category: 'sedan',
   width: 1.78,
   length: 4.1,
   height: 1.45,
   wheelRadius: 0.34,
   wheelBase: 2.45,
-  maxSpeedKmh: 85,
-  acceleration: 5.2,
-  brakeDecel: 8.5,
-  reverseMaxKmh: 22,
-  friction: 1.8,
+  maxSpeedKmh: 172,
+  acceleration: 4.6,
+  brakeDecel: 9.5,
+  reverseMaxKmh: 30,
+  friction: 0.8,
   steeringRate: 2.8,
   maxSteer: 0.55,
-  color: 0xd8c27a,
+  color: 0xc3c8ce,
+  massKg: 1380,
+  powerKw: 110,
+  dragCoefficient: 0.3,
+  frontalArea: 2.15,
+  rollingResistance: 0.014,
+  engineBraking: 0.8,
+  maxLateralGrip: 1.08,
+  frontGrip: 1.0,
+  rearGrip: 1.0,
+  driftGrip: 0.38,
+  handbrakeDecel: 7.2,
+  handbrakeYawAssist: 1.15,
+  steeringSpeedFalloff: 0.68,
+  steeringReturnRate: 5.2,
+  centerOfMassHeight: 0.52,
+  yawInertiaFactor: 1.0,
+  structuralStrength: 100,
+  damageThreshold: 2.2,
+  damageProfile: { front: 1.0, rear: 0.85, side: 0.9 },
+  reverseAcceleration: 2.6,
+  idleRpm: 820,
+  maxRpm: 6500,
 };
 
-export const VEHICLE_COLORS = [0xd8c27a, 0xc4543a, 0x4d7fa8, 0xe8e4dc, 0x556b4e];
+export const URBAN_SUV: VehicleConfig = {
+  id: 'urban-suv',
+  name: 'SUV Urbano',
+  category: 'suv',
+  width: 1.92,
+  length: 4.55,
+  height: 1.72,
+  wheelRadius: 0.38,
+  wheelBase: 2.75,
+  maxSpeedKmh: 165,
+  acceleration: 4.0,
+  brakeDecel: 8.8,
+  reverseMaxKmh: 28,
+  friction: 0.9,
+  steeringRate: 2.4,
+  maxSteer: 0.52,
+  color: 0x2f4a3c,
+  massKg: 1920,
+  powerKw: 140,
+  dragCoefficient: 0.36,
+  frontalArea: 2.75,
+  rollingResistance: 0.016,
+  engineBraking: 0.95,
+  maxLateralGrip: 1.0,
+  frontGrip: 0.95,
+  rearGrip: 0.98,
+  driftGrip: 0.44,
+  handbrakeDecel: 7.8,
+  handbrakeYawAssist: 0.9,
+  steeringSpeedFalloff: 0.72,
+  steeringReturnRate: 4.6,
+  centerOfMassHeight: 0.68,
+  yawInertiaFactor: 1.12,
+  structuralStrength: 128,
+  damageThreshold: 2.4,
+  damageProfile: { front: 0.9, rear: 0.85, side: 0.8 },
+  reverseAcceleration: 2.4,
+  idleRpm: 780,
+  maxRpm: 5800,
+};
+
+export const STREET_SPORTS: VehicleConfig = {
+  id: 'street-sports',
+  name: 'Desportivo de Rua',
+  category: 'sports',
+  width: 1.9,
+  length: 4.4,
+  height: 1.28,
+  wheelRadius: 0.34,
+  wheelBase: 2.6,
+  maxSpeedKmh: 235,
+  acceleration: 7.4,
+  brakeDecel: 12.5,
+  reverseMaxKmh: 26,
+  friction: 0.7,
+  steeringRate: 3.2,
+  maxSteer: 0.58,
+  color: 0xd1452f,
+  massKg: 1260,
+  powerKw: 230,
+  dragCoefficient: 0.27,
+  frontalArea: 1.95,
+  rollingResistance: 0.013,
+  engineBraking: 0.7,
+  maxLateralGrip: 1.28,
+  frontGrip: 1.05,
+  rearGrip: 1.06,
+  driftGrip: 0.32,
+  handbrakeDecel: 9.5,
+  handbrakeYawAssist: 1.45,
+  steeringSpeedFalloff: 0.62,
+  steeringReturnRate: 5.8,
+  centerOfMassHeight: 0.42,
+  yawInertiaFactor: 0.92,
+  structuralStrength: 82,
+  damageThreshold: 2.0,
+  damageProfile: { front: 1.05, rear: 0.9, side: 1.0 },
+  reverseAcceleration: 2.8,
+  idleRpm: 950,
+  maxRpm: 7600,
+};
+
+export const VEHICLE_CATALOG: Readonly<Record<string, VehicleConfig>> = {
+  [COMPACT_SEDAN.id]: COMPACT_SEDAN,
+  [URBAN_SUV.id]: URBAN_SUV,
+  [STREET_SPORTS.id]: STREET_SPORTS,
+};
+
+export const VEHICLE_COLORS = [0xc3c8ce, 0xc4543a, 0x4d7fa8, 0xe8e4dc, 0x556b4e];
+
+export function getVehicleConfig(id: string): VehicleConfig | null {
+  return VEHICLE_CATALOG[id] ?? null;
+}
+
+export function getVehicleCategory(config: VehicleConfig): VehicleCategory {
+  return config.category ?? 'sedan';
+}

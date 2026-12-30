@@ -8,6 +8,14 @@
   textures: number;
   meshes: number;
   quality: string;
+  updateMs?: number;
+  npcMs?: number;
+  physicsMs?: number;
+  renderMs?: number;
+  npcsActive?: number;
+  npcsTotal?: number;
+  vehicles?: number;
+  lights?: number;
 }
 
 export class PerfOverlay {
@@ -38,6 +46,8 @@ export class PerfOverlay {
   public toggle(): boolean { this.setVisible(!this.visible); return this.visible; }
   public setVisible(v: boolean): void { this.visible = v; this.el.style.display = v ? 'block' : 'none'; }
   public isVisible(): boolean { return this.visible; }
+  public getFps(): number { return this.fps; }
+  public getFrameMs(): number { return this.frameMs; }
 
   public update(deltaSeconds: number, stats: Omit<PerfStats, 'fps' | 'frameMs' | 'avgFps'>): void {
     const dt = Math.max(0.0001, deltaSeconds);
@@ -60,7 +70,15 @@ export class PerfOverlay {
     if (!this.visible) return;
     // Render text at same cadence as FPS sample to keep DOM work tiny.
     if (this.acc !== 0 && this.frames !== 1) return;
-    const text = `FPS: ${this.fps} (avg ${this.avgFps || this.fps})\nFrame: ${this.frameMs.toFixed(2)} ms\nDraw calls: ${stats.drawCalls}\nTriangles: ${stats.triangles}\nGeometries: ${stats.geometries}\nTextures: ${stats.textures}\nMeshes: ${stats.meshes}\nQualidade: ${stats.quality}\n[F4] ocultar`;
+    const text =
+      `FPS: ${this.fps} (avg ${this.avgFps || this.fps})\n` +
+      `Frame: ${this.frameMs.toFixed(2)} ms\n` +
+      `Update: ${(stats.updateMs ?? 0).toFixed(2)} ms  NPC: ${(stats.npcMs ?? 0).toFixed(2)} ms\n` +
+      `Physics: ${(stats.physicsMs ?? 0).toFixed(2)} ms  Render: ${(stats.renderMs ?? 0).toFixed(2)} ms\n` +
+      `Draw calls: ${stats.drawCalls}  Tri: ${stats.triangles}\n` +
+      `Geoms: ${stats.geometries}  Tex: ${stats.textures}  Meshes: ${stats.meshes}\n` +
+      `NPCs: ${stats.npcsActive ?? 0}/${stats.npcsTotal ?? 0}  Vehicles: ${stats.vehicles ?? 0}  Lights: ${stats.lights ?? 0}\n` +
+      `Qualidade: ${stats.quality}\n[F4] ocultar`;
     if (text !== this.lastText) { this.lastText = text; this.el.textContent = text; }
   }
 

@@ -7,6 +7,18 @@ import { NPCStateMachine, pickNextNpcState } from './NPCStateMachine';
 import { NPCRig, type NPCSharedResources } from './NPCRig';
 import { resolvePersonality, type NPCBehaviorState, type NPCDefinition, type DayPeriod, type ResolvedNPCPersonality } from './NPCTypes';
 import type { SeatRegistry, SeatPoint } from '../systems/SeatSystem';
+import type { NPCVehicleReactionPhase, VehicleThreatAssessment } from './NPCVehicleReaction';
+
+/** Registrations the manager must vacate when a vehicle threat interrupts an NPC. */
+export interface NPCVehicleReactionRelease {
+  readonly queuePointId: string | null;
+  readonly activityKind: import('./NPCTypes').NPCActivityKind | null;
+  readonly activityPointId: string | null;
+  readonly seatId: string | null;
+  readonly socialPartnerId: string | null;
+  readonly groupId: string | null;
+  readonly interrupted: boolean;
+}
 
 export interface NPCControllerContext {
   readonly grid: NavigationGrid;
@@ -66,6 +78,18 @@ export class NPCController {
   private reactionCooldown = 2 + Math.random() * 3;
   private reactionUntil = 0;
   private reactionMood: import('./NPCTypes').NPCMood | null = null;
+
+  // Stage 5.3 Phase F: vehicle-threat overlay (startle -> dodge -> recover).
+  private vehicleReaction: NPCVehicleReactionPhase | 'none' = 'none';
+  private vehicleReactionTime = 0;
+  private vehicleReactionVehicleId: string | null = null;
+  private vehicleReactionCount = 0;
+  private pendingDodge = false;
+  private dodgeDirX = 0;
+  private dodgeDirZ = 0;
+  private dodgeTargetX = 0;
+  private dodgeTargetZ = 0;
+  private dodgeStuckTime = 0;
 
   public constructor(def: NPCDefinition, shared: NPCSharedResources, world: StaticCollisionWorld) {
     this.def = def;
@@ -135,6 +159,10 @@ export class NPCController {
     }
     this.setActive(true);
 
+    // Visual LOD: full detail near the player, mid at medium range, minimal
+    // (silhouette + face) for far-but-active NPCs.
+    this.rig.setDetail(pDistSq > activeSq ? 'low' : pDistSq > activeSq * 0.36 ? 'mid' : 'high');
+
     const far = pDistSq > activeSq;
     if (far) {
       if (this.farAccumulator < ctx.config.farUpdateInterval) {
@@ -157,6 +185,26 @@ export class NPCController {
       this.reactionUntil -= dt;
       if (this.reactionUntil <= 0) { this.reactionUntil = 0; this.reactionMood = null; }
     }
+
+    // Stage 5.3 Phase F: vehicle-threat overlay suspends the normal routine.
+    if (this.vehicleReaction !== 'none') {
+      this.stepVehicleReaction(dt, ctx);
+      this.syncTransform();
+      if (!far || this.farAccumulator === 0) {
+        this.animation.update(Math.min(dt, 0.05), {
+          horizontalSpeed: this.movement.horizontalSpeed,
+          state: 'idle',
+          activity: null,
+          mood: 'surprised',
+          lookYaw: 0,
+          lookPitch: this.vehicleReaction === 'recover' ? 0.05 : -0.06,
+          gesture: 0,
+          reaction: this.vehicleReaction,
+        });
+      }
+      return;
+    }
+
     const state = this.stateMachine.getState();
 
     if (state === 'talking') {
@@ -286,9 +334,195 @@ export class NPCController {
     }
   }
 
+  // ------------------------------------------------------------------
+  // Stage 5.3 Phase F: vehicle threat reactions.
+  // ------------------------------------------------------------------
+  public getVehicleReaction(): NPCVehicleReactionPhase | null {
+    return this.vehicleReaction === 'none' ? null : this.vehicleReaction;
+  }
+
+  public isInVehicleReaction(): boolean {
+    return this.vehicleReaction !== 'none';
+  }
+
+  public getVehicleReactionCount(): number {
+    return this.vehicleReactionCount;
+  }
+
+  public getVehicleReactionVehicleId(): string | null {
+    return this.vehicleReactionVehicleId;
+  }
+
+  /**
+   * Starts (or escalates) a reaction to an approaching vehicle. Any active
+   * conversation, queue slot, activity or group walk is interrupted and the
+   * released registrations are returned so the manager can vacate them.
+   */
+  public reactToVehicle(assessment: VehicleThreatAssessment): NPCVehicleReactionRelease | null {
+    if (!this.active) return null;
+    if (this.vehicleReaction === 'startle') {
+      // Already startled: if the car is now on a collision course, dodge.
+      if (assessment.dodge && !this.pendingDodge) {
+        this.pendingDodge = true;
+        this.vehicleReactionVehicleId = assessment.vehicleId;
+        this.vehicleReactionCount += 1;
+        this.setDodgeTarget(assessment);
+      }
+      return null;
+    }
+    if (this.vehicleReaction !== 'none') return null;
+
+    const release = this.prepareForVehicleReaction();
+    this.vehicleReactionVehicleId = assessment.vehicleId;
+    this.vehicleReactionCount += 1;
+    this.pendingDodge = assessment.dodge;
+    if (assessment.dodge) this.setDodgeTarget(assessment);
+    this.vehicleReaction = 'startle';
+    this.vehicleReactionTime = assessment.dodge ? 0.2 : 0.32;
+    this.faceToward(assessment.vehicleX, assessment.vehicleZ);
+    this.movement.horizontalSpeed = 0;
+    this.movement.snapGround();
+    return release;
+  }
+
+  private setDodgeTarget(assessment: VehicleThreatAssessment): void {
+    this.dodgeDirX = assessment.dodgeX;
+    this.dodgeDirZ = assessment.dodgeZ;
+    this.dodgeTargetX = this.movement.x + assessment.dodgeX * assessment.dodgeDistance;
+    this.dodgeTargetZ = this.movement.z + assessment.dodgeZ * assessment.dodgeDistance;
+    this.dodgeStuckTime = 0;
+  }
+
+  private prepareForVehicleReaction(): NPCVehicleReactionRelease {
+    const state = this.stateMachine.getState();
+    const release: NPCVehicleReactionRelease = {
+      queuePointId: this.queuePointId,
+      activityKind: this.activityKind,
+      activityPointId: this.activityPointId,
+      seatId: this.reservedSeatId,
+      socialPartnerId: this.socialPartnerId,
+      groupId: this.groupId,
+      interrupted:
+        state === 'talking' || state === 'queueing' || state === 'shopping' || state === 'sitting' ||
+        this.queuePointId !== null || this.activityKind !== null || this.groupId !== null || this.socialPartnerId !== null,
+    };
+    this.socialPartnerId = null;
+    this.queuePointId = null;
+    this.queueTargetX = Number.NaN;
+    this.queueTargetZ = Number.NaN;
+    this.activityKind = null;
+    this.activityPointId = null;
+    this.activityUntil = 0;
+    this.activityCooldown = 5;
+    this.reservedSeatId = null;
+    this.groupId = null;
+    this.groupLeaderId = null;
+    this.groupFollowOffsetX = 0;
+    this.groupFollowOffsetZ = 0;
+    this.groupUntil = 0;
+    this.groupRepathCooldown = 0;
+    this.movement.clearPath();
+    this.movement.horizontalSpeed = 0;
+    this.reactionMood = null;
+    this.reactionUntil = 0;
+    this.stuckTime = 0;
+    if (state !== 'idle') this.stateMachine.transition('idle');
+    this.stateDuration = 0.3;
+    return release;
+  }
+
+  /** Breaks a conversation link when the partner has run off. */
+  public clearSocialPartner(partnerId?: string): void {
+    if (partnerId !== undefined && this.socialPartnerId !== partnerId) return;
+    this.socialPartnerId = null;
+  }
+
+  private stepVehicleReaction(dt: number, ctx: NPCControllerContext): void {
+    this.vehicleReactionTime -= dt;
+    const phase = this.vehicleReaction;
+    if (phase === 'startle') {
+      this.movement.horizontalSpeed = 0;
+      this.movement.snapGround();
+      if (this.vehicleReactionTime <= 0) {
+        if (this.pendingDodge) {
+          this.vehicleReaction = 'dodge';
+          this.vehicleReactionTime = 1.15;
+          this.dodgeStuckTime = 0;
+        } else {
+          this.beginRecover();
+        }
+      }
+      return;
+    }
+    if (phase === 'dodge') {
+      const dx = this.dodgeTargetX - this.movement.x;
+      const dz = this.dodgeTargetZ - this.movement.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 0.18 || this.vehicleReactionTime <= 0) {
+        this.movement.horizontalSpeed = 0;
+        this.movement.snapGround();
+        this.beginRecover();
+        return;
+      }
+      const speed = 4.6;
+      const move = Math.min(dist, speed * dt);
+      const dirX = dx / dist;
+      const dirZ = dz / dist;
+      const beforeX = this.movement.x;
+      const beforeZ = this.movement.z;
+      this.movement.x += dirX * move;
+      this.movement.z += dirZ * move;
+      const pos = { x: this.movement.x, y: this.movement.y, z: this.movement.z };
+      ctx.world.resolve(pos, 0.32);
+      this.movement.x = pos.x;
+      this.movement.z = pos.z;
+      this.movement.snapGround();
+      this.movement.facingYaw = Math.atan2(dirX, dirZ);
+      this.movement.horizontalSpeed = speed;
+      const progressed = Math.hypot(this.movement.x - beforeX, this.movement.z - beforeZ);
+      if (progressed < move * 0.35) {
+        // Blocked by a wall/obstacle: try the other side of the road instead of freezing.
+        this.dodgeStuckTime += dt;
+        if (this.dodgeStuckTime > 0.12) {
+          this.dodgeStuckTime = 0;
+          this.dodgeDirX = -this.dodgeDirX;
+          this.dodgeDirZ = -this.dodgeDirZ;
+          this.dodgeTargetX = this.movement.x + this.dodgeDirX * 1.8;
+          this.dodgeTargetZ = this.movement.z + this.dodgeDirZ * 1.8;
+        }
+      } else {
+        this.dodgeStuckTime = 0;
+      }
+      return;
+    }
+    // recover: catch breath, look around, then resume routine.
+    this.movement.horizontalSpeed = 0;
+    this.movement.snapGround();
+    if (this.vehicleReactionTime <= 0) this.finishVehicleReaction();
+  }
+
+  private beginRecover(): void {
+    this.vehicleReaction = 'recover';
+    this.vehicleReactionTime = 1.5;
+    this.pendingDodge = false;
+  }
+
+  private finishVehicleReaction(): void {
+    this.vehicleReaction = 'none';
+    this.vehicleReactionTime = 0;
+    this.vehicleReactionVehicleId = null;
+    this.pendingDodge = false;
+    this.movement.horizontalSpeed = 0;
+    this.movement.clearPath();
+    if (this.stateMachine.getState() !== 'idle') this.stateMachine.transition('idle');
+    this.stateDuration = 0.5 + Math.random() * 0.9;
+    this.reactionCooldown = Math.max(this.reactionCooldown, 1.2);
+    this.stuckTime = 0;
+  }
+
   public canSocialize(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.reservedSeatId && !this.queuePointId && !this.activityKind && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
+    return this.active && this.vehicleReaction === 'none' && !this.reservedSeatId && !this.queuePointId && !this.activityKind && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
   }
 
   public isTalking(): boolean {
@@ -326,7 +560,7 @@ export class NPCController {
 
   public canStartActivity(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.queuePointId && !this.socialPartnerId && !this.groupId && !this.reservedSeatId && !this.activityKind
+    return this.active && this.vehicleReaction === 'none' && !this.queuePointId && !this.socialPartnerId && !this.groupId && !this.reservedSeatId && !this.activityKind
       && (s === 'idle' || s === 'waiting' || s === 'observing' || s === 'wandering');
   }
 
@@ -387,7 +621,7 @@ export class NPCController {
   public getActivityCooldown(): number { return this.activityCooldown; }
 
   public canReact(): boolean {
-    return this.active && !this.queuePointId && this.stateMachine.getState() !== 'talking';
+    return this.active && this.vehicleReaction === 'none' && !this.queuePointId && this.stateMachine.getState() !== 'talking';
   }
 
   public triggerReaction(mood: import('./NPCTypes').NPCMood, durationSeconds: number): boolean {
@@ -404,7 +638,7 @@ export class NPCController {
 
   public canDoCommerce(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.reservedSeatId && !this.socialPartnerId && !this.queuePointId && !this.groupId && !this.activityKind && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
+    return this.active && this.vehicleReaction === 'none' && !this.reservedSeatId && !this.socialPartnerId && !this.queuePointId && !this.groupId && !this.activityKind && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
   }
 
   public beginQueueing(durationSeconds: number, faceX: number, faceZ: number): boolean {
@@ -452,7 +686,7 @@ export class NPCController {
 
   public canJoinGroup(): boolean {
     const s = this.stateMachine.getState();
-    return this.active && !this.queuePointId && !this.reservedSeatId && !this.socialPartnerId && !this.groupId && !this.activityKind && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
+    return this.active && this.vehicleReaction === 'none' && !this.queuePointId && !this.reservedSeatId && !this.socialPartnerId && !this.groupId && !this.activityKind && (s === 'idle' || s === 'wandering' || s === 'waiting' || s === 'observing');
   }
 
   public joinGroup(groupId: string, leaderId: string, durationSeconds: number, offsetX: number, offsetZ: number): void {

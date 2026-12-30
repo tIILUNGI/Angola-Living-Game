@@ -10,6 +10,7 @@ import { RoadSystem } from '../environment/roads/RoadSystem';
 import { VegetationSystem } from '../environment/vegetation/VegetationSystem';
 import type { Aabb3D } from '../physics/CameraCollision';
 import { StaticCollisionWorld } from '../physics/StaticCollisionWorld';
+import { buildSurfaceMap } from '../vehicles/surfaces/VehicleSurface';
 import {
   DEFAULT_WORLD_BUILD_CONFIGURATION,
   type WorldBuildConfiguration,
@@ -196,6 +197,17 @@ export class WorldBuilder {
       },
     });
     root.add(roads);
+
+    // --- Driving surfaces (Stage 5.3) ---
+    // Derived from the same geography that renders the district: roads and
+    // sidewalks (including oriented polyline roads), the raised plaza slab and
+    // the urbanism ground patches (grass/soil/gravel); bare ground is dirt.
+    collision.surfaceMap = buildSurfaceMap({
+      roads: data.roads,
+      halfExtent,
+      groundPatches: data.groundPatches,
+      plazaBounds: data.plaza?.bounds,
+    });
 
     // --- Buildings ---
     const buildingSystem = new BuildingSystem(materials);

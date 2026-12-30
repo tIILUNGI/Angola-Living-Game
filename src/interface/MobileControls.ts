@@ -65,8 +65,14 @@ export class MobileControls {
   }
 
   private maybeEnable(): void {
-    const touch = (navigator.maxTouchPoints ?? 0) > 0 || window.matchMedia('(pointer: coarse)').matches;
-    
+    // Only enable the on-screen touch controls when the primary pointer is
+    // coarse AND there is no fine pointer (mouse/trackpad) available. Touch
+    // laptops and the in-app browser report maxTouchPoints > 0 while the user
+    // is actually on a mouse: showing the full-screen look layer there stole
+    // mouse drags from the camera and clicks from the minimap.
+    const coarse = window.matchMedia('(pointer: coarse)').matches;
+    const fine = window.matchMedia('(any-pointer: fine)').matches;
+    const touch = coarse && !fine;
     this.root.classList.toggle('hidden', !touch);
   }
 
