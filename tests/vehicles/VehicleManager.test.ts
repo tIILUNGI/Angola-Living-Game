@@ -4,7 +4,7 @@ import { VehicleManager } from '../../src/vehicles/systems/VehicleManager';
 function makeWorld() {
   return {
     groundY: 0,
-    resolve(pos: { x: number; y: number; z: number }) {
+    resolve(_pos: { x: number; y: number; z: number }) {
       // no obstacles
       return { hitHorizontalX: false, hitHorizontalZ: false, onGround: true, groundHeight: 0 };
     },
