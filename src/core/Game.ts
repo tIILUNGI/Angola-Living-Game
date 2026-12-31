@@ -1775,9 +1775,15 @@ export class Game {
       case 'shop': {
         const interior = this.interiorController.getActive();
         const isSupermarket = interior?.definition.kind === 'supermarket';
+        const hour = this.sceneManager.lighting.getHour();
+        const openNow = isSupermarket ? (hour >= 7 && hour < 20) : (hour >= 6 && hour < 22);
+        if (!openNow) {
+          this.showTransientPrompt(isSupermarket ? 'Supermercado fechado (abre 07:00-20:00).' : 'Cantina fechada (abre 06:00-22:00).', 2200);
+          break;
+        }
         const shopOpts = isSupermarket
-          ? { title: 'Supermercado Arreiou', subtitle: 'Produtos e mantimentos - AOA', catalog: SUPERMARKET_CATALOG }
-          : { title: 'Cantina Mamadu', subtitle: 'Comercio local - AOA', catalog: CANTINA_CATALOG };
+          ? { title: 'Supermercado Arreiou', subtitle: 'Produtos e mantimentos - AOA (07:00-20:00)', catalog: SUPERMARKET_CATALOG }
+          : { title: 'Cantina Mamadu', subtitle: 'Comercio local - AOA (06:00-22:00)', catalog: CANTINA_CATALOG };
         this.cantinaShop.open(undefined, (items) => {
           const map: Record<string,string> = { agua:'water', refri:'refri', pao:'pao', sandes:'sandes', bolacha:'pao' };
           let okCount = 0;
