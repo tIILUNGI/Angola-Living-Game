@@ -40,7 +40,7 @@ import { findNearestInteriorInteraction } from '../buildings/interiors/InteriorT
 import { createPlayerHomeInteraction, PLAYER_HOME_INTERIOR } from '../world/properties/PlayerHome';
 import { createPrivateHouseBlockedInteraction, createSupermarketInteraction, SUPERMARKET_INTERIOR } from '../world/properties/PublicBuildings';
 import { CANTINA_INTERIOR, createCantinaInteraction } from '../world/properties/CantinaMamadou';
-import { CantinaShopUI } from '../interface/CantinaShopUI';
+import { CantinaShopUI, CANTINA_CATALOG, SUPERMARKET_CATALOG } from '../interface/CantinaShopUI';
 import { LOTE11_ROOFTOP } from '../world/properties/Lote11Rooftop';
 import { buildSeatPoints, SeatController, type SeatPoint } from '../systems/SeatSystem';
 import { NPCManager } from '../npc/NPCManager';
@@ -1771,6 +1771,11 @@ export class Game {
         break;
       }
       case 'shop': {
+        const interior = this.interiorController.getActive();
+        const isSupermarket = interior?.definition.kind === 'supermarket';
+        const shopOpts = isSupermarket
+          ? { title: 'Supermercado Arreiou', subtitle: 'Produtos e mantimentos - AOA', catalog: SUPERMARKET_CATALOG }
+          : { title: 'Cantina Mamadu', subtitle: 'Comercio local - AOA', catalog: CANTINA_CATALOG };
         this.cantinaShop.open(undefined, (items) => {
           const map: Record<string,string> = { agua:'water', refri:'refri', pao:'pao', sandes:'sandes', bolacha:'pao' };
           let okCount = 0;
@@ -1784,7 +1789,7 @@ export class Game {
           if (okCount > 0) this.showTransientPrompt('Compra feita (' + okCount + ' item(ns)). Itens no inventario. Saldo: ' + this.life.cash + ' AOA.', 2400);
           else this.showTransientPrompt('Dinheiro insuficiente ou compra invalida.', 2200);
           this.lifePanel.refresh();
-        });
+        }, shopOpts);
         break;
       }
       case 'info':

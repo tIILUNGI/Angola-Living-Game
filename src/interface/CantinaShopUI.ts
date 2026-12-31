@@ -8,6 +8,18 @@ export const CANTINA_CATALOG: readonly CantinaProduct[] = [
   { id: 'cafe', name: 'Cafe', priceKz: 300 },
 ];
 
+export const SUPERMARKET_CATALOG: readonly CantinaProduct[] = [
+  { id: 'water', name: 'Agua 1.5L', priceKz: 450 },
+  { id: 'refri', name: 'Refrigerante', priceKz: 500 },
+  { id: 'sumo', name: 'Sumo Natural', priceKz: 700 },
+  { id: 'pao', name: 'Pao', priceKz: 200 },
+  { id: 'arroz', name: 'Arroz', priceKz: 1500 },
+  { id: 'frango', name: 'Frango', priceKz: 3500 },
+  { id: 'mufete', name: 'Mufete pronto', priceKz: 4500 },
+  { id: 'sabonete', name: 'Sabonete', priceKz: 800 },
+  { id: 'pasta', name: 'Pasta de Dentes', priceKz: 1200 },
+];
+
 type Cart = Record<string, number>;
 
 export interface CantinaPurchase { id: string; name: string; qty: number; }
@@ -17,7 +29,10 @@ export class CantinaShopUI {
   private readonly list: HTMLDivElement;
   private readonly totalEl: HTMLDivElement;
   private readonly feedback: HTMLDivElement;
+  private readonly titleEl: HTMLDivElement;
+  private readonly subtitleEl: HTMLDivElement;
   private cart: Cart = {};
+  private catalog: readonly CantinaProduct[] = CANTINA_CATALOG;
   private openState = false;
   private onCloseCb: (() => void) | null = null;
   private onConfirmCb: ((items: CantinaPurchase[]) => void) | null = null;
@@ -27,7 +42,9 @@ export class CantinaShopUI {
     this.root.style.cssText = 'position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45);z-index:60;font-family:system-ui,sans-serif;';
     const panel = document.createElement('div');
     panel.style.cssText = 'background:#1f1b17;color:#f3eadf;min-width:320px;max-width:92vw;padding:16px 18px;border:2px solid #8a6a4a;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.5);';
-    panel.innerHTML = '<div style="font-size:18px;font-weight:700;margin-bottom:4px;">Cantina Mamadu</div><div style="font-size:12px;opacity:.8;margin-bottom:10px;">Comercio local (simulado) - Kz</div>';
+    panel.innerHTML = '<div class="shop-title" style="font-size:18px;font-weight:700;margin-bottom:4px;">Cantina Mamadu</div><div class="shop-sub" style="font-size:12px;opacity:.8;margin-bottom:10px;">Comercio local (simulado) - Kz</div>';
+    this.titleEl = panel.querySelector('.shop-title') as HTMLDivElement;
+    this.subtitleEl = panel.querySelector('.shop-sub') as HTMLDivElement;
     this.list = document.createElement('div');
     this.totalEl = document.createElement('div');
     this.totalEl.style.cssText = 'margin-top:10px;font-weight:700;';
@@ -54,9 +71,12 @@ export class CantinaShopUI {
 
   isOpen(): boolean { return this.openState; }
 
-  open(onClose?: () => void, onConfirm?: (items: CantinaPurchase[]) => void): void {
+  open(onClose?: () => void, onConfirm?: (items: CantinaPurchase[]) => void, opts?: { title?: string; subtitle?: string; catalog?: readonly CantinaProduct[] }): void {
     this.onCloseCb = onClose ?? null;
     this.onConfirmCb = onConfirm ?? null;
+    this.catalog = opts?.catalog ?? CANTINA_CATALOG;
+    this.titleEl.textContent = opts?.title ?? 'Cantina Mamadu';
+    this.subtitleEl.textContent = opts?.subtitle ?? 'Comercio local (simulado) - Kz';
     this.cart = {};
     this.feedback.textContent = '';
     this.openState = true;
@@ -75,7 +95,7 @@ export class CantinaShopUI {
     const total = this.total();
     const count = Object.values(this.cart).reduce((a,b)=>a+b,0);
     if (count <= 0) { this.feedback.style.color = '#f2c9a0'; this.feedback.textContent = 'Escolha pelo menos 1 item.'; return; }
-    const items: CantinaPurchase[] = CANTINA_CATALOG
+    const items: CantinaPurchase[] = this.catalog
       .map((p) => ({ id: p.id, name: p.name, qty: this.cart[p.id] ?? 0 }))
       .filter((p) => p.qty > 0);
     this.onConfirmCb?.(items);
@@ -85,11 +105,11 @@ export class CantinaShopUI {
     this.render();
   }
 
-  private total(): number { return CANTINA_CATALOG.reduce((s,p)=>s + (this.cart[p.id] ?? 0) * p.priceKz, 0); }
+  private total(): number { return this.catalog.reduce((s,p)=>s + (this.cart[p.id] ?? 0) * p.priceKz, 0); }
 
   private render(): void {
     this.list.innerHTML = '';
-    for (const p of CANTINA_CATALOG) {
+    for (const p of this.catalog) {
       const row = document.createElement('div');
       row.style.cssText = 'display:grid;grid-template-columns:1fr auto auto auto auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:13px;';
       const name = document.createElement('div'); name.textContent = p.name;
