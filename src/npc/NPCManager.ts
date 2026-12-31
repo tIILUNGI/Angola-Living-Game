@@ -12,6 +12,7 @@ import { PRENDA_NPC_DEFINITIONS } from './NPCSpawnCatalog';
 import type { NPCDefinition } from './NPCTypes';
 import { NPCQueueSystem, PRENDA_QUEUE_POINTS } from './NPCQueueSystem';
 import { NPCActivityPointRegistry, PRENDA_ACTIVITY_POINTS, buildBenchActivityPoints, type NPCActivityPoint } from './NPCActivityPoints';
+import type { CrossingContext } from './NPCController';
 
 export interface NPCManagerOptions {
   readonly parent: Object3D;
@@ -90,6 +91,11 @@ export class NPCManager {
   private activityCooldown = 5;
   private readonly nightDeactivated = new Set<string>();
   private cachedById: Map<string, NPCController> | null = null;
+  private crossingContext: CrossingContext | null = null;
+
+  public setCrossingContext(ctx: CrossingContext | null): void {
+    this.crossingContext = ctx;
+  }
 
   public applyQuality(q: { npcActiveRadius: number; npcMaxActive: number; npcFarUpdateInterval: number }): void {
     const sleepRadius = Math.max(q.npcActiveRadius + 12, Math.round(q.npcActiveRadius * 1.6));
@@ -210,6 +216,7 @@ export class NPCManager {
       neighbors,
       getNpcById: (id: string) => byId.get(id),
       timeOfDay: options?.timeOfDay ?? 'morning',
+      crossing: this.crossingContext ?? undefined,
     } as const;
     for (const npc of list) {
       npc.update(dt, ctx);

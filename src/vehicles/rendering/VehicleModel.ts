@@ -44,6 +44,10 @@ export class VehicleModel {
   private readonly spinBR: Group;
   private readonly steerSpin: Group;
   private readonly wheelRadius: number;
+  private readonly doorFL: Group = new Group();
+  private readonly doorFR: Group = new Group();
+  private doorOpenLeft = 0;
+  private doorOpenRight = 0;
 
   private readonly headlightMat: MeshStandardMaterial;
   private readonly drlMat: MeshStandardMaterial;
@@ -78,6 +82,8 @@ export class VehicleModel {
 
   public constructor(config: VehicleConfig) {
     this.group.name = `vehicle-${config.id}`;
+    this.doorFL.name = 'door-fl';
+    this.doorFR.name = 'door-fr';
     const L = config.length;
     const W = config.width;
     const halfL = L / 2;
@@ -699,6 +705,32 @@ export class VehicleModel {
     this.spinBR = br.spinner;
 
     // ------------------------------------------------------------------
+    // Stage 5.7 category add-ons (lightweight, keeps sedan base compatible).
+    // ------------------------------------------------------------------
+    const category = config.category ?? 'sedan';
+    if (category === 'taxi') {
+      // Roof taxi sign (Luanda common light-blue taxi cue)
+      addMesh(this.group, roundedBoxGeometry(0.55, 0.12, 0.18, 0.02, 3), darkPlastic, 0, 1.58, -0.15, 'vehicle-addon-taxi-base', { cast: true, receive: true });
+      addMesh(this.group, new BoxGeometry(0.5, 0.1, 0.14), new MeshStandardMaterial({ color: 0xf4f4ee, emissive: 0x9fd6ff, emissiveIntensity: 0.2, roughness: 0.45, metalness: 0.05 }), 0, 1.7, -0.15, 'vehicle-addon-taxi-sign', { cast: true, receive: true });
+      addMesh(this.group, new BoxGeometry(W * 1.01, 0.02, 0.18), new MeshStandardMaterial({ color: 0xdde7f2, roughness: 0.35, metalness: 0.2 }), 0, 0.72, 0.25, 'vehicle-addon-taxi-stripe', { cast: false, receive: false });
+    } else if (category === 'wawa') {
+      // Minibus cues: roof rack + side stripe.
+      addMesh(this.group, roundedBoxGeometry(W * 0.75, 0.08, L * 0.55, 0.015, 3), darkPlastic, 0, 1.62, -0.1, 'vehicle-addon-wawa-rack', { cast: true, receive: true });
+      addMesh(this.group, new BoxGeometry(W * 1.02, 0.16, L * 0.75), new MeshStandardMaterial({ color: 0x2f6fb0, roughness: 0.5, metalness: 0.1 }), 0, 0.78, 0, 'vehicle-addon-wawa-stripe', { cast: false, receive: false });
+      addMesh(this.group, new BoxGeometry(W * 1.02, 0.08, L * 0.75), new MeshStandardMaterial({ color: 0xe7d36a, roughness: 0.5, metalness: 0.1 }), 0, 0.68, 0, 'vehicle-addon-wawa-stripe2', { cast: false, receive: false });
+    } else if (category === 'bus') {
+      addMesh(this.group, roundedBoxGeometry(W * 0.98, 1.7, L * 0.92, 0.08, 4), new MeshStandardMaterial({ color: config.color, roughness: 0.55, metalness: 0.15 }), 0, 1.55, -0.1, 'vehicle-addon-bus-body', { cast: true, receive: true });
+      addMesh(this.group, new BoxGeometry(W * 0.99, 0.24, L * 0.5), new MeshStandardMaterial({ color: 0x2e5f95, roughness: 0.45, metalness: 0.1 }), 0, 1.15, 0, 'vehicle-addon-bus-band', { cast: false, receive: false });
+      addMesh(this.group, new BoxGeometry(W * 0.6, 0.18, 0.04), new MeshStandardMaterial({ color: 0xf2f0e8, emissive: 0xfff2bf, emissiveIntensity: 0.25, roughness: 0.4 }), 0, 2.15, halfL * 0.82, 'vehicle-addon-bus-dest', { cast: false, receive: false });
+    } else if (category === 'truck') {
+      addMesh(this.group, roundedBoxGeometry(W * 0.96, 1.35, L * 0.52, 0.05, 3), new MeshStandardMaterial({ color: 0xe7e2d8, roughness: 0.7, metalness: 0.08 }), 0, 1.45, -L * 0.12, 'vehicle-addon-truck-cargo', { cast: true, receive: true });
+      addMesh(this.group, roundedBoxGeometry(W * 0.9, 0.75, L * 0.22, 0.05, 3), new MeshStandardMaterial({ color: config.color, roughness: 0.45, metalness: 0.2 }), 0, 1.05, L * 0.24, 'vehicle-addon-truck-cab', { cast: true, receive: true });
+    } else if (category === 'motorcycle') {
+      addMesh(this.group, roundedBoxGeometry(0.34, 0.22, 1.1, 0.04, 3), new MeshStandardMaterial({ color: config.color, roughness: 0.35, metalness: 0.35 }), 0, 0.75, 0, 'vehicle-addon-moto-body', { cast: true, receive: true });
+      addMesh(this.group, new CylinderGeometry(0.05, 0.05, 0.7, 10), chrome, 0, 0.62, 0.55, 'vehicle-addon-moto-fork', { rx: 0.35, cast: true, receive: false });
+    }
+
+    // ------------------------------------------------------------------
     // Damage rig: collect exterior parts into four zone groups (front, rear,
     // left, right). Reparenting via attach() keeps every part exactly where
     // it was built, and the groups start at identity so the pristine car is
@@ -734,6 +766,22 @@ export class VehicleModel {
     }
     this.group.add(this.damageFront, this.damageRear, this.damageLeft, this.damageRight);
 
+    // Simple animated front door panels (visual feedback for entry/exit).
+    const doorGeo = roundedBoxGeometry(0.05, 0.72, 1.02, 0.03, 2);
+    const doorWinGeo = roundedBoxGeometry(0.025, 0.30, 0.70, 0.02, 2);
+    const mkDoor = (side: 1 | -1) => {
+      const pivot = new Group();
+      pivot.name = `vehicle-door-pivot-${side}`;
+      pivot.position.set(side * (halfW - 0.03), 0.72, 0.35);
+      const panel = addMesh(pivot, doorGeo, new MeshStandardMaterial({ color: config.color, metalness: 0.35, roughness: 0.32 }), 0, 0, -0.51, `vehicle-door-anim-${side}`);
+      panel.castShadow = true;
+      addMesh(pivot, doorWinGeo, this.glassSideMat, 0, 0.42, -0.50, `vehicle-door-anim-glass-${side}`, { cast: false });
+      return pivot;
+    };
+    this.doorFL.add(mkDoor(1));
+    this.doorFR.add(mkDoor(-1));
+    this.group.add(this.doorFL, this.doorFR);
+
     this.setLights(0, false, false);
   }
 
@@ -752,6 +800,16 @@ export class VehicleModel {
     this.wheelFR.rotation.y = steerAngle;
     // Steering wheel turns further than the road wheels (ratio ~2.6).
     this.steerSpin.rotation.z = steerAngle * 2.6;
+    // Smooth door animation.
+    const dl = this.doorFL.children[0];
+    const dr = this.doorFR.children[0];
+    if (dl) dl.rotation.y += ((-this.doorOpenLeft * 0.85) - dl.rotation.y) * Math.min(1, dt * 8);
+    if (dr) dr.rotation.y += ((this.doorOpenRight * 0.85) - dr.rotation.y) * Math.min(1, dt * 8);
+  }
+
+  public setDoorOpen(side: 'left' | 'right', open: boolean): void {
+    if (side === 'left') this.doorOpenLeft = open ? 1 : 0;
+    else this.doorOpenRight = open ? 1 : 0;
   }
 
   /**

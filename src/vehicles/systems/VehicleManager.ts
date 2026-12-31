@@ -132,7 +132,7 @@ export class VehicleManager {
     return null;
   }
 
-  public update(dt: number, input: VehicleInput, world: StaticCollisionWorld): void {
+  public update(dt: number, input: VehicleInput, world: StaticCollisionWorld, extraObstacles: readonly VehicleObstacle[] = []): void {
     for (const v of this.vehicles) {
       const active = this.active?.id === v.id;
       // Every other vehicle is a solid OBB obstacle (parked cars are static).
@@ -151,6 +151,7 @@ export class VehicleManager {
           vz: p.vz,
         });
       }
+      if (extraObstacles.length) obstacles.push(...extraObstacles);
       v.update(dt, active ? input : { throttle: 0, steer: 0, brake: false, handbrake: true }, world, active, obstacles);
     }
   }

@@ -20,6 +20,14 @@ export interface NPCVehicleReactionRelease {
   readonly interrupted: boolean;
 }
 
+export type CrossingState = 'none' | 'walkingToCrossing' | 'waitingForSignal' | 'checkingTraffic' | 'crossing' | 'reachingSidewalk' | 'resumingDestination';
+
+export interface CrossingContext {
+  readonly nearestIntersection: (x: number, z: number, maxDist: number) => { id: string; x: number; z: number } | null;
+  readonly pedestrianSignal: (intersectionId: string, crossingAxis: 'ns' | 'ew') => 'walk' | 'wait';
+  readonly hasApproachingVehicle?: (x: number, z: number, radius: number) => boolean;
+}
+
 export interface NPCControllerContext {
   readonly grid: NavigationGrid;
   readonly world: StaticCollisionWorld;
@@ -31,6 +39,7 @@ export interface NPCControllerContext {
   readonly neighbors?: readonly { readonly x: number; readonly z: number; readonly id: string }[];
   readonly getNpcById?: (id: string) => NPCController | undefined;
   readonly timeOfDay?: DayPeriod;
+  readonly crossing?: CrossingContext;
 }
 
 function dist2(ax: number, az: number, bx: number, bz: number): number {
@@ -90,6 +99,18 @@ export class NPCController {
   private dodgeTargetX = 0;
   private dodgeTargetZ = 0;
   private dodgeStuckTime = 0;
+
+  // Stage 5.7.1: pedestrian crossing state machine (overlay).
+  private crossingState: CrossingState = 'none';
+  private crossingTimer = 0;
+  private crossingIntersectionId: string | null = null;
+  private crossingAxis: 'ns' | 'ew' = 'ns';
+  private crossingWaitX = 0;
+  private crossingWaitZ = 0;
+  private crossingTargetX = 0;
+  private crossingTargetZ = 0;
+  private crossingResumeX = 0;
+  private crossingResumeZ = 0;
 
   public constructor(def: NPCDefinition, shared: NPCSharedResources, world: StaticCollisionWorld) {
     this.def = def;
@@ -188,6 +209,7 @@ export class NPCController {
 
     // Stage 5.3 Phase F: vehicle-threat overlay suspends the normal routine.
     if (this.vehicleReaction !== 'none') {
+      if (this.crossingState !== 'none') { this.crossingState = 'none'; this.crossingIntersectionId = null; }
       this.stepVehicleReaction(dt, ctx);
       this.syncTransform();
       if (!far || this.farAccumulator === 0) {
@@ -203,6 +225,41 @@ export class NPCController {
         });
       }
       return;
+    }
+
+    // Stage 5.7.1: crossing overlay (safe street crossing state machine).
+    if (this.crossingState !== 'none') {
+      this.updateCrossing(ctx, dt);
+      this.syncTransform();
+      this.animation.update(Math.min(dt, 0.05), {
+        horizontalSpeed: this.movement.horizontalSpeed,
+        state: this.crossingState === 'waitingForSignal' || this.crossingState === 'checkingTraffic' ? 'idle' : 'walking',
+        activity: null,
+        mood: this.crossingState === 'checkingTraffic' ? 'attentive' : 'neutral',
+        lookYaw: 0,
+        lookPitch: 0,
+        gesture: 0,
+        reaction: undefined,
+      });
+      return;
+    } else if (ctx.crossing && (this.stateMachine.getState() === 'walking' || this.stateMachine.getState() === 'wandering')) {
+      // Opportunistic start when approaching a signalized crossing.
+      const inter = ctx.crossing.nearestIntersection(this.movement.x, this.movement.z, 8.5);
+      if (inter) {
+        const dx = inter.x - this.movement.x;
+        const dz = inter.z - this.movement.z;
+        const axis: 'ns' | 'ew' = Math.abs(dx) > Math.abs(dz) ? 'ns' : 'ew';
+        const signal = ctx.crossing.pedestrianSignal(inter.id, axis);
+        const nearRoad = axis === 'ns' ? Math.abs(dz) < 7.0 && Math.abs(dx) < 9.5 : Math.abs(dx) < 7.0 && Math.abs(dz) < 9.5;
+        if (nearRoad && (signal === 'wait' || Math.random() < 0.08)) {
+          this.beginCrossing(ctx);
+          if (this.crossingState !== 'none') {
+            this.updateCrossing(ctx, 0);
+            this.syncTransform();
+            return;
+          }
+        }
+      }
     }
 
     const state = this.stateMachine.getState();
@@ -777,6 +834,123 @@ export class NPCController {
       this.stateMachine.transition('shopping');
     }
     this.stateDuration = 999;
+  }
+
+  public getCrossingState(): CrossingState { return this.crossingState; }
+  public isCrossing(): boolean { return this.crossingState === 'crossing' || this.crossingState === 'reachingSidewalk'; }
+
+  private canStartCrossing(ctx: NPCControllerContext): boolean {
+    const s = this.stateMachine.getState();
+    if (this.vehicleReaction !== 'none') return false;
+    if (s === 'sitting' || s === 'talking' || s === 'shopping' || s === 'queueing') return false;
+    if (!(s === 'walking' || s === 'wandering' || s === 'idle' || s === 'waiting' || s === 'observing')) return false;
+    if (!ctx.crossing) return false;
+    return true;
+  }
+
+  private beginCrossing(ctx: NPCControllerContext): boolean {
+    if (!this.canStartCrossing(ctx) || !ctx.crossing) return false;
+    const inter = ctx.crossing.nearestIntersection(this.movement.x, this.movement.z, 9);
+    if (!inter) return false;
+    const dx = inter.x - this.movement.x;
+    const dz = inter.z - this.movement.z;
+    const axis: 'ns' | 'ew' = Math.abs(dx) > Math.abs(dz) ? 'ns' : 'ew'; // axis pedestrian moves along
+    const signal = ctx.crossing.pedestrianSignal(inter.id, axis);
+    const nearCross = axis === 'ns' ? Math.abs(dz) < 7.5 && Math.abs(dx) < 10 : Math.abs(dx) < 7.5 && Math.abs(dz) < 10;
+    if (!nearCross) return false;
+    if (signal === 'walk' && Math.random() > 0.35) return false; // avoid over-triggering
+    const offset = 6.2;
+    const waitOffset = 5.0;
+    const side = axis === 'ns' ? (dx >= 0 ? -1 : 1) : (dz >= 0 ? -1 : 1);
+    const waitX = axis === 'ns' ? inter.x + side * waitOffset : this.movement.x;
+    const waitZ = axis === 'ew' ? inter.z + side * waitOffset : this.movement.z;
+    const targetX = axis === 'ns' ? inter.x - side * waitOffset : this.movement.x;
+    const targetZ = axis === 'ew' ? inter.z - side * waitOffset : this.movement.z;
+    const resumeX = axis === 'ns' ? inter.x - side * offset : this.movement.x;
+    const resumeZ = axis === 'ew' ? inter.z - side * offset : this.movement.z;
+    this.crossingState = 'walkingToCrossing';
+    this.crossingTimer = 0;
+    this.crossingIntersectionId = inter.id;
+    this.crossingAxis = axis;
+    this.crossingWaitX = waitX; this.crossingWaitZ = waitZ;
+    this.crossingTargetX = targetX; this.crossingTargetZ = targetZ;
+    this.crossingResumeX = resumeX; this.crossingResumeZ = resumeZ;
+    this.movement.setPathTo(ctx.grid, { x: waitX, z: waitZ });
+    return true;
+  }
+
+  private updateCrossing(ctx: NPCControllerContext, dt: number): boolean {
+    if (this.crossingState === 'none' || !ctx.crossing) return false;
+    this.crossingTimer += dt;
+    const id = this.crossingIntersectionId;
+    if (!id) { this.crossingState = 'none'; return false; }
+    const signal = ctx.crossing.pedestrianSignal(id, this.crossingAxis);
+    const near = (x:number,z:number) => Math.hypot(x - this.movement.x, z - this.movement.z) < 0.85;
+    const speed = (this.def.speedMps ?? ctx.config.walkSpeed) * 0.95;
+
+    switch (this.crossingState) {
+      case 'walkingToCrossing':
+        this.movement.setPathTo(ctx.grid, { x: this.crossingWaitX, z: this.crossingWaitZ });
+        this.movement.update(dt, speed, 6, 0.6);
+        if (near(this.crossingWaitX, this.crossingWaitZ) || this.crossingTimer > 5) {
+          this.crossingState = signal === 'walk' ? 'checkingTraffic' : 'waitingForSignal';
+          this.crossingTimer = 0;
+          this.movement.clearPath();
+          this.movement.horizontalSpeed = 0;
+        }
+        return true;
+      case 'waitingForSignal':
+        this.movement.horizontalSpeed = 0;
+        this.faceToward(this.crossingTargetX, this.crossingTargetZ);
+        if (signal === 'walk') { this.crossingState = 'checkingTraffic'; this.crossingTimer = 0; }
+        if (this.crossingTimer > 20) { this.crossingState = 'none'; } // fail-safe
+        return true;
+      case 'checkingTraffic': {
+        this.movement.horizontalSpeed = 0;
+        this.faceToward(this.crossingTargetX, this.crossingTargetZ);
+        const blocked = ctx.crossing.hasApproachingVehicle?.(this.movement.x, this.movement.z, 8) ?? false;
+        if (!blocked || this.crossingTimer > 1.2) {
+          this.crossingState = 'crossing'; this.crossingTimer = 0;
+          this.movement.setPathTo(ctx.grid, { x: this.crossingTargetX, z: this.crossingTargetZ });
+        }
+        return true;
+      }
+      case 'crossing':
+        this.movement.setPathTo(ctx.grid, { x: this.crossingTargetX, z: this.crossingTargetZ });
+        this.movement.update(dt, speed, 6, 0.6);
+        // finish crossing even if signal changes
+        if (near(this.crossingTargetX, this.crossingTargetZ) || this.crossingTimer > 7) {
+          this.crossingState = 'reachingSidewalk'; this.crossingTimer = 0;
+          this.movement.setPathTo(ctx.grid, { x: this.crossingResumeX, z: this.crossingResumeZ });
+        }
+        return true;
+      case 'reachingSidewalk':
+        this.movement.setPathTo(ctx.grid, { x: this.crossingResumeX, z: this.crossingResumeZ });
+        this.movement.update(dt, speed, 6, 0.6);
+        if (near(this.crossingResumeX, this.crossingResumeZ) || this.crossingTimer > 4) {
+          this.crossingState = 'resumingDestination'; this.crossingTimer = 0;
+        }
+        return true;
+      case 'resumingDestination':
+        this.crossingState = 'none';
+        this.crossingIntersectionId = null;
+        this.stateDuration = Math.min(this.stateDuration, 0.1);
+        return false;
+      default:
+        this.crossingState = 'none';
+        return false;
+    }
+  }
+
+  /** Simple crossing wait used by traffic-light integration. */
+  public holdForCrossing(seconds: number): void {
+    const s = this.stateMachine.getState();
+    if (s === 'sitting' || s === 'talking' || s === 'shopping' || s === 'queueing') return;
+    if (this.vehicleReaction !== 'none' || this.crossingState !== 'none') return;
+    this.movement.clearPath();
+    this.movement.horizontalSpeed = 0;
+    if (s !== 'idle') this.stateMachine.transition('idle');
+    this.stateDuration = Math.max(this.stateDuration, seconds);
   }
 
   public clearQueueState(): void {

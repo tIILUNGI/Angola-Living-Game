@@ -1,6 +1,6 @@
 export type VehicleState = 'parked' | 'entering' | 'driving' | 'braking' | 'reversing' | 'exiting' | 'disabled';
 
-export type VehicleCategory = 'sedan' | 'suv' | 'sports';
+export type VehicleCategory = 'sedan' | 'suv' | 'sports' | 'taxi' | 'wawa' | 'bus' | 'truck' | 'motorcycle';
 
 export type VehicleDamageState = 'pristine' | 'minorDamage' | 'moderateDamage' | 'severeDamage' | 'disabled';
 

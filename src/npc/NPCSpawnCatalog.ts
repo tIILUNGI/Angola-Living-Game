@@ -187,6 +187,50 @@ const BASE_NPC_DEFINITIONS: readonly NPCDefinition[] = [
     spawn: { id: 'noite-6', name: 'Curva escura', x: 39, z: -74, facingYaw: Math.PI/2, wanderRadius: 5, canSit: false },
     appearance: { skinColor: 0x5e4334, shirtColor: 0x3a2e2a, pantsColor: 0x1e2430, shoesColor: 0x1a1a1a, hairColor: 0x141312, hairStyle: 'buzz', accessory: 'cap', accentColor: 0x222222 },
     personality: { sociability: 0.35, movement: 0.25, talkativeness: 0.3, sitsOften: 0.1, commerceInterest: 0.05, curiosity: 0.35, environmentAttention: 0.9 }
+  },
+
+  // Stage 5.7: representative service/school NPCs (placed on walkable public areas).
+  {
+    id: 'npc-police-1', name: 'Agente Mário', role: 'worker', ageGroup: 'adult',
+    spawn: { id: 'police-1', name: 'Patrulha Prenda', x: -26, z: 24, facingYaw: Math.PI * 0.2, wanderRadius: 12, canSit: false },
+    appearance: { skinColor: 0x6d4e3a, shirtColor: 0x2f4f7a, pantsColor: 0x1f2c3f, shoesColor: 0x1a1a1a, hairColor: 0x1a1715, hairStyle: 'short', accessory: 'cap', accentColor: 0x203a5f },
+    personality: { sociability: 0.55, movement: 0.45, talkativeness: 0.35, sitsOften: 0.05, commerceInterest: 0.05, curiosity: 0.5, environmentAttention: 0.95 }
+  },
+  {
+    id: 'npc-police-2', name: 'Agente Lúcia', role: 'worker', ageGroup: 'adult',
+    spawn: { id: 'police-2', name: 'Patrulha Prenda', x: -18, z: 28, facingYaw: -Math.PI * 0.3, wanderRadius: 10, canSit: false },
+    appearance: { skinColor: 0x7a563f, shirtColor: 0x2f4f7a, pantsColor: 0x1f2c3f, shoesColor: 0x1a1a1a, hairColor: 0x1a1412, hairStyle: 'bun', accessory: 'cap', accentColor: 0x203a5f },
+    personality: { sociability: 0.6, movement: 0.4, talkativeness: 0.4, sitsOften: 0.05, commerceInterest: 0.05, curiosity: 0.5, environmentAttention: 0.95 }
+  },
+  {
+    id: 'npc-health-1', name: 'Enfermeira Rosa', role: 'worker', ageGroup: 'adult',
+    spawn: { id: 'health-1', name: 'Hospital do Prenda', x: 100, z: -150, facingYaw: Math.PI, wanderRadius: 10, canSit: false },
+    appearance: { skinColor: 0x8a6248, shirtColor: 0xf2f5f7, pantsColor: 0xd7e6ee, shoesColor: 0xf0efe8, hairColor: 0x2b211b, hairStyle: 'bun', accessory: 'bag', accentColor: 0x5fa3c8 },
+    personality: { sociability: 0.7, movement: 0.35, talkativeness: 0.55, sitsOften: 0.1, commerceInterest: 0.1, curiosity: 0.45, environmentAttention: 0.9 }
+  },
+  {
+    id: 'npc-health-2', name: 'Técnico Paulo', role: 'worker', ageGroup: 'adult',
+    spawn: { id: 'health-2', name: 'Hospital do Prenda', x: 108, z: -146, facingYaw: Math.PI / 2, wanderRadius: 9, canSit: false },
+    appearance: { skinColor: 0x6b4a35, shirtColor: 0xddeef7, pantsColor: 0x8aa3b5, shoesColor: 0xe8ecef, hairColor: 0x1f1a17, hairStyle: 'short' },
+    personality: { sociability: 0.55, movement: 0.4, talkativeness: 0.4, sitsOften: 0.1, commerceInterest: 0.1, curiosity: 0.4, environmentAttention: 0.85 }
+  },
+  {
+    id: 'npc-student-1', name: 'Helena', role: 'student', ageGroup: 'young',
+    spawn: { id: 'student-1', name: 'Zona escolar', x: -4, z: 26, facingYaw: 0, wanderRadius: 10, canSit: false },
+    appearance: { skinColor: 0x7c5a46, shirtColor: 0xf5f5f2, pantsColor: 0x2e3a52, shoesColor: 0x202020, hairColor: 0x171514, hairStyle: 'braids', accessory: 'bag', accentColor: 0x2b4f8f },
+    personality: { sociability: 0.8, movement: 0.6, talkativeness: 0.7, sitsOften: 0.1, commerceInterest: 0.2, curiosity: 0.7, environmentAttention: 0.6 }
+  },
+  {
+    id: 'npc-student-2', name: 'João', role: 'student', ageGroup: 'young',
+    spawn: { id: 'student-2', name: 'Zona escolar', x: 2, z: 30, facingYaw: Math.PI, wanderRadius: 10, canSit: false },
+    appearance: { skinColor: 0x6f4e39, shirtColor: 0xf5f5f2, pantsColor: 0x2e3a52, shoesColor: 0x202020, hairColor: 0x141312, hairStyle: 'buzz', accessory: 'bag', accentColor: 0x2b4f8f },
+    personality: { sociability: 0.75, movement: 0.65, talkativeness: 0.65, sitsOften: 0.1, commerceInterest: 0.2, curiosity: 0.7, environmentAttention: 0.6 }
+  },
+  {
+    id: 'npc-teacher-1', name: 'Professora Ana', role: 'worker', ageGroup: 'adult',
+    spawn: { id: 'teacher-1', name: 'Zona escolar', x: -8, z: 32, facingYaw: Math.PI * 0.8, wanderRadius: 8, canSit: false },
+    appearance: { skinColor: 0x825b45, shirtColor: 0xe9d8b5, pantsColor: 0x4a5568, shoesColor: 0x4a3a2f, hairColor: 0x2a211b, hairStyle: 'bun', accessory: 'bag', accentColor: 0x8a6a42 },
+    personality: { sociability: 0.7, movement: 0.3, talkativeness: 0.6, sitsOften: 0.2, commerceInterest: 0.15, curiosity: 0.45, environmentAttention: 0.8 }
   }
 ];
 

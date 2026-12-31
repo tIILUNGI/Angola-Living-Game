@@ -59,6 +59,8 @@ import { VehicleHud } from '../vehicles/systems/VehicleHud';
 import { VehicleAudio } from '../vehicles/systems/VehicleAudio';
 import type { Vehicle } from '../vehicles/core/Vehicle';
 import { resolveCameraOcclusion } from '../physics/CameraCollision';
+import { TrafficLightSystem } from '../traffic/TrafficLightSystem';
+import { TrafficSystem } from '../traffic/TrafficSystem';
 
 export interface GameDebugState {
   readonly version: string;
@@ -94,6 +96,12 @@ export interface GameDebugState {
     readonly status: string;
     readonly destination: { x: number; z: number } | null;
     readonly routePoints: number;
+  };
+  readonly traffic: {
+    readonly total: number;
+    readonly byKind: Record<string, number>;
+    readonly lights: number;
+    readonly vehicles: readonly { id:string; x:number; z:number; speed:number; occupants:number }[];
   };
   readonly npcs: {
     readonly total: number;
@@ -168,6 +176,8 @@ export class Game {
   private readonly interaction: InteractionController;
   private readonly interactionPrompt: InteractionPrompt;
   private readonly navHud: NavigationHud;
+  private readonly trafficLights: TrafficLightSystem;
+  private readonly traffic: TrafficSystem;
   private readonly buildingIndicators: BuildingIndicators;
   private indicatorContextKey = '';
   private readonly interiorController: InteriorController;
@@ -179,6 +189,15 @@ export class Game {
   private readonly baseCameraFov: number;
   private drivingVehicle: Vehicle | null = null;
   private vehicleCameraMode: 'third' | 'first' = 'third';
+  private vehicleTransition: null | {
+    kind: 'enter' | 'exit';
+    t: number;
+    duration: number;
+    vehicle: Vehicle;
+    doorSide: 'left' | 'right';
+    from: { x:number;y:number;z:number;yaw:number };
+    to: { x:number;y:number;z:number;yaw:number };
+  } = null;
   private vehicleCameraPos = { x: 0, y: 3, z: 0 };
   private vehicleCameraLook = { x: 0, y: 1, z: 0 };
   private cameraShakeTrauma = 0;
@@ -305,6 +324,10 @@ export class Game {
       config: DEFAULT_NAVIGATION_CONFIGURATION,
     });
     this.navigation = new NavigationManager(navGrid, WORLD_DATA.roads, config.world.halfExtent, DEFAULT_NAVIGATION_CONFIGURATION);
+    this.trafficLights = new TrafficLightSystem(this.navigation.getRoadGraph());
+    this.sceneManager.scene.add(this.trafficLights.group);
+    this.traffic = new TrafficSystem({ graph: this.navigation.getRoadGraph(), lights: this.trafficLights, parent: this.world.root, worldY: 0 });
+    this.traffic.applyQuality(this.gameSettings.quality);
 
     this.mapWorld = {
       size: this.world.stats.sizeMeters,
@@ -424,6 +447,23 @@ export class Game {
       grid: navGrid,
       seatRegistry: this.seatController.getRegistry(),
       seats: seatPoints,
+    });
+    this.npcs.setCrossingContext({
+      nearestIntersection: (x, z, maxDist) => this.trafficLights.nearestIntersection(x, z, maxDist),
+      pedestrianSignal: (intersectionId, crossingAxis) => this.trafficLights.getPedestrianSignal(intersectionId, crossingAxis),
+      hasApproachingVehicle: (x, z, radius) => {
+        for (const v of this.traffic.getVehicleObjects()) {
+          const p = v.physics.pose;
+          const d = Math.hypot(p.x - x, p.z - z);
+          if (d < radius && Math.hypot(p.vx, p.vz) > 0.5) return true;
+        }
+        const pv = this.drivingVehicle;
+        if (pv) {
+          const p = pv.physics.pose;
+          if (Math.hypot(p.x - x, p.z - z) < radius && Math.abs(p.speed) > 0.5) return true;
+        }
+        return false;
+      },
     });
     this.interiorController = new InteriorController();
     this.interiorController.register(PLAYER_HOME_INTERIOR);
@@ -584,6 +624,49 @@ export class Game {
 
   public debugExitVehicle(): boolean {
     return this.tryExitVehicle();
+  }
+
+  private spawnEjectedOccupants(ejected: { x:number; z:number; yaw:number; appearance:any; role:'driver'|'passenger' }[]): void {
+    for (let i = 0; i < ejected.length; i++) {
+      const e = ejected[i]!;
+      const id = `ejected-${Date.now()}-${i}-${Math.floor(Math.random()*1000)}`;
+      const candidates = [
+        { x: e.x, z: e.z },
+        { x: e.x + Math.sin(e.yaw) * 0.8, z: e.z + Math.cos(e.yaw) * 0.8 },
+        { x: e.x - Math.sin(e.yaw) * 0.8, z: e.z - Math.cos(e.yaw) * 0.8 },
+        { x: e.x + 1.2, z: e.z },
+        { x: e.x - 1.2, z: e.z },
+      ];
+      let spawned = false;
+      for (const c of candidates) {
+        const npc = this.npcs.spawn({
+          id,
+          name: e.role === 'driver' ? 'Motorista' : 'Passageiro',
+          role: e.role === 'driver' ? 'worker' : 'resident',
+          ageGroup: 'adult',
+          spawn: { id: `sp-${id}`, name: 'Saída de veículo', x: c.x, z: c.z, facingYaw: e.yaw, wanderRadius: 8, canSit: false },
+          appearance: e.appearance,
+          personality: { sociability: 0.5, movement: 0.6, talkativeness: 0.4, sitsOften: 0.2, commerceInterest: 0.3 },
+        } as any, { x: this.player.movement.position.x, z: this.player.movement.position.z });
+        if (npc) { spawned = true; break; }
+      }
+      // If all failed (walkable/population limits), skip silently rather than crash.
+      void spawned;
+    }
+  }
+
+  public debugHijackNearestTraffic(): boolean {
+    const pos = this.player.movement.position;
+    const hijacked = this.traffic.tryHijackNearest({ x: pos.x, z: pos.z }, 6);
+    if (!hijacked) return false;
+    this.vehicles.vehicles.push(hijacked.vehicle);
+    const col = { id: `vehicle-${hijacked.vehicle.id}`, minX: 0, maxX: 1, minZ: 0, maxZ: 1 };
+    this.vehicleColliders.set(hijacked.vehicle.id, col);
+    this.world.collision.addBox(col);
+    this.spawnEjectedOccupants(hijacked.ejected);
+    this.vehicles.forceEnter(hijacked.vehicle.id);
+    this.beginDriving(hijacked.vehicle);
+    return true;
   }
 
   /** Debug/QA helper: clears damage and restores geometry on every vehicle. */
@@ -775,6 +858,12 @@ export class Game {
         destination: nav.destination ? { x: nav.destination.x, z: nav.destination.z } : null,
         routePoints: nav.route.length,
       },
+      traffic: {
+        total: this.traffic.getDebugState().total,
+        byKind: this.traffic.getDebugState().byKind,
+        lights: this.trafficLights.getIntersections().length,
+        vehicles: this.traffic.getVehicleObjects().slice(0,20).map(v=>({id:v.id, x:+v.physics.pose.x.toFixed(2), z:+v.physics.pose.z.toFixed(2), speed:+v.physics.pose.speed.toFixed(2), occupants:v.occupants.length})),
+      },
       npcs: (() => {
         const n = this.npcs.getDebugState({ x: this.player.movement.position.x, z: this.player.movement.position.z });
         return {
@@ -843,6 +932,7 @@ export class Game {
     this.npcs.applyQuality(quality);
     this.nightLights.applyQuality({ distanceScale: quality.nightLightDistanceScale, maxLights: quality.maxNightLights });
     this.streetLamps.applyQuality({ distanceScale: quality.nightLightDistanceScale, maxLights: Math.max(4, Math.floor(quality.maxNightLights * 2)) });
+    this.traffic.applyQuality(quality.level);
   }
 
   private syncVehicleColliders(): void {
@@ -882,7 +972,7 @@ export class Game {
     // consume jump to avoid queued jump leaking after exit
     this.player.input.consumeJump();
     const input = this.getVehicleInput();
-    this.vehicles.update(deltaSeconds, input, this.world.collision);
+    this.vehicles.update(deltaSeconds, input, this.world.collision, this.traffic.getObstacles());
     this.syncVehicleColliders();
     this.vehicleHud.update(car);
 
@@ -983,9 +1073,43 @@ export class Game {
   private tryEnterVehicle(): boolean {
     const pos = this.player.movement.position;
     const car = this.vehicles.tryEnter({ x: pos.x, z: pos.z });
-    if (!car) return false;
-    this.beginDriving(car);
+    if (car) {
+      car.clearOccupants();
+      this.startVehicleEnter(car);
+      return true;
+    }
+    // GTA-style: can take nearby occupied AI traffic vehicle (occupants exit, player takes driver seat)
+    const hijacked = this.traffic.tryHijackNearest({ x: pos.x, z: pos.z }, 3.2);
+    if (!hijacked) return false;
+    // register in vehicle manager so existing driving/collision/HUD systems work
+    this.vehicles.vehicles.push(hijacked.vehicle);
+    const col = { id: `vehicle-${hijacked.vehicle.id}`, minX: 0, maxX: 1, minZ: 0, maxZ: 1 };
+    this.vehicleColliders.set(hijacked.vehicle.id, col);
+    this.world.collision.addBox(col);
+    this.spawnEjectedOccupants(hijacked.ejected);
+    this.vehicles.forceEnter(hijacked.vehicle.id);
+    this.startVehicleEnter(hijacked.vehicle);
     return true;
+  }
+
+  private startVehicleEnter(car: Vehicle): void {
+    const p = this.player.movement.position;
+    const left = car.getDoorPoint('left');
+    const right = car.getDoorPoint('right');
+    const dl = Math.hypot(p.x - left.x, p.z - left.z);
+    const dr = Math.hypot(p.x - right.x, p.z - right.z);
+    const doorSide: 'left' | 'right' = dl <= dr ? 'left' : 'right';
+    const door = doorSide === 'left' ? left : right;
+    car.setDoorOpen(doorSide, true);
+    this.vehicleTransition = {
+      kind: 'enter',
+      t: 0,
+      duration: 0.8,
+      vehicle: car,
+      doorSide,
+      from: { x: p.x, y: p.y, z: p.z, yaw: this.player.movement.facingYaw },
+      to: { x: door.x, y: p.y, z: door.z, yaw: car.physics.pose.yaw },
+    };
   }
 
   private beginDriving(car: Vehicle): void {
@@ -1007,9 +1131,29 @@ export class Game {
       window.setTimeout(() => { if (this.drivingVehicle) this.vehicleHud.update(this.drivingVehicle); }, 900);
       return true;
     }
+    const car = this.drivingVehicle;
+    const p = this.player.movement.position;
+    const left = car.getDoorPoint('left');
+    const right = car.getDoorPoint('right');
+    const doorSide: 'left' | 'right' = Math.hypot(p.x - left.x, p.z - left.z) <= Math.hypot(p.x - right.x, p.z - right.z) ? 'left' : 'right';
+    const door = doorSide === 'left' ? left : right;
     const exit = this.vehicles.exit(this.world.collision);
     if (!exit) return false;
+    car.setDoorOpen(doorSide, true);
     this.drivingVehicle = null;
+    this.vehicleTransition = {
+      kind: 'exit',
+      t: 0,
+      duration: 0.7,
+      vehicle: car,
+      doorSide,
+      from: { x: door.x, y: exit.y, z: door.z, yaw: exit.yaw },
+      to: { x: exit.x, y: exit.y, z: exit.z, yaw: exit.yaw },
+    };
+    return true;
+  }
+
+  private finishExitVehicle(_car: Vehicle, exit: {x:number;y:number;z:number;yaw:number}): void {
     this.player.movement.position.x = exit.x;
     this.player.movement.position.y = exit.y;
     this.player.movement.position.z = exit.z;
@@ -1018,7 +1162,6 @@ export class Game {
     this.player.view.object3D.visible = true;
     this.player.view.setTransform(exit.x, exit.y, exit.z, exit.yaw, exit.y);
     this.cameraController.snapTarget();
-    // Restore camera state owned by driving (FOV, shake, inertia).
     const camera = this.sceneManager.camera;
     camera.fov = this.baseCameraFov;
     camera.updateProjectionMatrix();
@@ -1028,13 +1171,39 @@ export class Game {
     this.vehicleAudio.update({ active: false, rpm: 0, maxRpm: 1, throttle: 0, speed: 0, slip: 0, braking: false });
     this.syncVehicleColliders();
     this.vehicleHud.show(false);
-    return true;
   }
 
   private update(deltaSeconds: number): void {
     this.updatePerfOverlay(deltaSeconds);
     this.cameraShakeTrauma = Math.max(0, this.cameraShakeTrauma - deltaSeconds * 1.35);
     const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen();
+    if (this.vehicleTransition) {
+      this.vehicleTransition.t += deltaSeconds;
+      const a = Math.min(1, this.vehicleTransition.t / this.vehicleTransition.duration);
+      const s = a * a * (3 - 2 * a);
+      const f = this.vehicleTransition.from;
+      const to = this.vehicleTransition.to;
+      this.player.movement.position.x = f.x + (to.x - f.x) * s;
+      this.player.movement.position.y = f.y + (to.y - f.y) * s;
+      this.player.movement.position.z = f.z + (to.z - f.z) * s;
+      this.player.movement.facingYaw = f.yaw + (to.yaw - f.yaw) * s;
+      this.player.view.setTransform(this.player.movement.position.x, this.player.movement.position.y, this.player.movement.position.z, this.player.movement.facingYaw, this.player.movement.groundHeight);
+      // keep door animation updating
+      this.vehicleTransition.vehicle.syncModel(deltaSeconds);
+      if (a >= 1) {
+        const tr = this.vehicleTransition;
+        this.vehicleTransition = null;
+        if (tr.kind === 'enter') {
+          tr.vehicle.setDoorOpen(tr.doorSide, false);
+          this.beginDriving(tr.vehicle);
+        } else {
+          tr.vehicle.setDoorOpen(tr.doorSide, false);
+          this.finishExitVehicle(tr.vehicle, tr.to);
+        }
+      }
+      // keep world/player camera stable but don't process normal gameplay inputs
+      return;
+    }
     this.playerHud.setVisible(!this.map.isOpen);
     this.map.setMinimapVisible(!this.map.isOpen);
     this.cameraController.setEnabled(!modalOpen && !this.drivingVehicle);
@@ -1100,10 +1269,26 @@ export class Game {
     this.nightLights.setNightFactor(nightFactor);
     this.streetLamps.setNightFactor(nightFactor, { x: pos.x, z: pos.z }, deltaSeconds);
     this.updateWindowLights(nightFactor);
+    this.trafficLights.update(deltaSeconds);
+    if (!inside) {
+      const crossingPeds = this.npcs.registry.list()
+        .filter((n) => n.isActive() && n.isCrossing())
+        .map((n) => { const p = n.getPosition(); return { x: p.x, z: p.z }; });
+      this.traffic.update(deltaSeconds, { x: pos.x, z: pos.z }, this.world.collision, crossingPeds);
+      for (const ev of this.traffic.consumePassengerEvents()) {
+        if (ev.type === 'disembark') {
+          this.spawnEjectedOccupants([{ x: ev.x, z: ev.z, yaw: ev.yaw, appearance: ev.appearance, role: 'passenger' }]);
+        }
+        // board events are represented by occupant added inside vehicle and waiting count reduced in TrafficSystem.
+      }
+      for (const tv of this.traffic.getVehicleObjects()) {
+        tv.setLights(nightFactor, false, false);
+      }
+    }
     if (!this.drivingVehicle) {
       // Keep parked vehicles settled and their damage visuals in sync.
       const p0 = performance.now();
-      this.vehicles.update(deltaSeconds, { throttle: 0, steer: 0, brake: false, handbrake: true }, this.world.collision);
+      this.vehicles.update(deltaSeconds, { throttle: 0, steer: 0, brake: false, handbrake: true }, this.world.collision, this.traffic.getObstacles());
       this.syncVehicleColliders();
       this.perfPhysicsMs += performance.now() - p0;
       this.vehicles.setLights(nightFactor, false, false);
@@ -1125,10 +1310,24 @@ export class Game {
       locationLabel: inside ? (this.interiorController.getActive()?.definition.name ?? 'Interior') : 'Prenda, Luanda',
     });
     const npcT0 = performance.now();
+    const vehicleThreats = inside ? undefined : [
+      ...this.vehicles.getThreats(),
+      ...this.traffic.getVehicleObjects().map((v) => ({
+        id: v.id,
+        x: v.physics.pose.x,
+        z: v.physics.pose.z,
+        yaw: v.physics.pose.yaw,
+        speed: v.physics.pose.speed,
+        vx: v.physics.pose.vx,
+        vz: v.physics.pose.vz,
+        halfWidth: v.config.width * 0.5,
+        halfLength: v.config.length * 0.5,
+      })),
+    ];
     this.npcs.update(deltaSeconds, { x: pos.x, z: pos.z }, {
       paused: inside,
       timeOfDay: this.sceneManager.lighting.getTimeOfDay(),
-      vehicleThreats: inside ? undefined : this.vehicles.getThreats(),
+      vehicleThreats,
     });
     this.perfNpcMs = performance.now() - npcT0;
     this.updateNightApproaches(deltaSeconds, pos);

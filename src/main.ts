@@ -64,6 +64,7 @@ interface AngolaDebugHandle {
   selectVehicle: (id: string | null) => void;
   enterVehicle: (id: string) => boolean;
   exitVehicle: () => boolean;
+  hijackTraffic: () => boolean;
   repairVehicles: () => void;
   setWetRoads: (wet: boolean | null) => void;
   nearbyNpcs: (x: number, z: number, radius?: number) => Array<{ id: string; x: number; z: number; state: string; reaction: string | null; active: boolean }>;
@@ -109,6 +110,7 @@ function bootstrap(): void {
         },
         enterVehicle: (id) => game.debugEnterVehicle(id),
         exitVehicle: () => game.debugExitVehicle(),
+        hijackTraffic: () => (game as any).debugHijackNearestTraffic?.() ?? false,
         repairVehicles: () => {
           game.repairVehicles();
         },
