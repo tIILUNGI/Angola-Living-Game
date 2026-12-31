@@ -15,6 +15,7 @@ export const SUPERMARKET_INTERIOR: InteriorDefinition = {
   entrySpawn: { x: 0, y: 0, z: 4.4, yaw: Math.PI },
   interactions: [
     { id: 'exit', kind: 'exit', prompt: 'E — Sair', x: 0, z: 6.5, radius: 1.0 },
+    { id: 'shop-counter', kind: 'shop', prompt: 'E - Comprar no supermercado', x: 0, z: -1.5, radius: 1.4, message: 'Balcao do supermercado.' },
   ],
 };
 

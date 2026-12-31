@@ -1772,17 +1772,18 @@ export class Game {
       }
       case 'shop': {
         this.cantinaShop.open(undefined, (items) => {
-          const map: Record<string,string> = { agua:'water', refri:'refri', pao:'pao', sandes:'mufete', bolacha:'pao' };
+          const map: Record<string,string> = { agua:'water', refri:'refri', pao:'pao', sandes:'sandes', bolacha:'pao' };
           let okCount = 0;
           for (const item of items) {
             const pid = map[item.id] ?? item.id;
             for (let i=0;i<item.qty;i++) {
               const r = this.life.buy(pid, 1);
-              if (r.ok) { okCount++; this.life.useItem(pid, this.playerNeeds); }
+              if (r.ok) okCount++;
             }
           }
-          if (okCount > 0) this.showTransientPrompt('Compra feita (' + okCount + ' item(ns)). Saldo: ' + this.life.cash + ' AOA.', 2200);
+          if (okCount > 0) this.showTransientPrompt('Compra feita (' + okCount + ' item(ns)). Itens no inventario. Saldo: ' + this.life.cash + ' AOA.', 2400);
           else this.showTransientPrompt('Dinheiro insuficiente ou compra invalida.', 2200);
+          this.lifePanel.refresh();
         });
         break;
       }
@@ -1939,6 +1940,7 @@ export class Game {
     const pick = pool[Math.floor(Math.abs((Date.now() / 1000) | 0) % pool.length)] ?? lines[0];
     const pos = this.player.movement.position;
     npc.beginTalking('player', 2.5, pos.x, pos.z);
+    this.playerNeeds.restBoost(1);
     this.showTransientPrompt(`${def.name}: ${pick}`, 2600);
   }
 
