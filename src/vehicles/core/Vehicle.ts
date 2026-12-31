@@ -171,12 +171,12 @@ export class Vehicle {
       // Local placement inside vehicle (vehicle group is already world-transformed).
       o.rig.object3D.position.set(s.x, s.y, s.z);
       o.rig.object3D.rotation.set(0, s.yaw, 0);
-      o.rig.object3D.scale.setScalar(0.92);
-      // Approx seated pose by lowering character root inside rig object.
+      o.rig.object3D.scale.setScalar(0.78);
+      // Approx seated pose: lower and tilt character to fit cabin (no full seated rig animation available).
       // NPCRig structure: object3D -> character (feet at local y=0).
       const char = (o.rig as any).character as any;
-      if (char?.position) char.position.set(0, -0.18, 0);
-      if (char?.rotation) char.rotation.set(-0.08, 0, 0);
+      if (char?.position) char.position.set(0, -0.18, 0.02);
+      if (char?.rotation) char.rotation.set(-0.18, 0, 0);
     }
   }
 

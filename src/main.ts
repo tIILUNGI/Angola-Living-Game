@@ -68,6 +68,16 @@ interface AngolaDebugHandle {
   repairVehicles: () => void;
   setWetRoads: (wet: boolean | null) => void;
   nearbyNpcs: (x: number, z: number, radius?: number) => Array<{ id: string; x: number; z: number; state: string; reaction: string | null; active: boolean }>;
+  lifeStatus: () => any;
+  lifeBuy: (id: string, qty?: number) => any;
+  lifeUseItem: (id: string) => any;
+  lifeRent: (id: string) => any;
+  lifeBuyHome: (id: string) => any;
+  lifeSleep: () => any;
+  lifeApplyJob: (id: string) => any;
+  lifeWork: () => any;
+  lifeDeposit: (amount: number) => any;
+  lifeWithdraw: (amount: number) => any;
 }
 
 function bootstrap(): void {
@@ -118,9 +128,25 @@ function bootstrap(): void {
           game.setWetRoads(wet);
         },
         nearbyNpcs: (x, z, radius) => game.debugNearbyNpcs(x, z, radius),
+        lifeStatus: () => (game as any).lifeStatus(),
+        lifeBuy: (id: string, qty?: number) => (game as any).lifeBuy(id, qty ?? 1),
+        lifeUseItem: (id: string) => (game as any).lifeUseItem(id),
+        lifeRent: (id: string) => (game as any).lifeRent(id),
+        lifeBuyHome: (id: string) => (game as any).lifeBuyHome(id),
+        lifeSleep: () => (game as any).lifeSleep(),
+        lifeApplyJob: (id: string) => (game as any).lifeApplyJob(id),
+        lifeWork: () => (game as any).lifeWork(),
+        lifeDeposit: (amount: number) => (game as any).lifeDeposit(amount),
+        lifeWithdraw: (amount: number) => (game as any).lifeWithdraw(amount),
       };
-      (window as unknown as { __ANGOLA_DEBUG__?: AngolaDebugHandle }).__ANGOLA_DEBUG__ = debugApi;
-      (globalThis as unknown as { __ANGOLA_DEBUG__?: AngolaDebugHandle }).__ANGOLA_DEBUG__ = debugApi;
+      (window as any).__ANGOLA_DEBUG__ = debugApi;
+      (window as any).__game = game;
+      (globalThis as any).__game = game;
+      (globalThis as any).__ANGOLA_DEBUG__ = debugApi;
+      (self as any).__ANGOLA_DEBUG__ = debugApi;
+      (self as any).__game = game;
+      (document as any).__ANGOLA_DEBUG__ = debugApi;
+      (document as any).__game = game;
       if (import.meta.env.DEV) {
         console.info(`[${config.name}] v${config.version} iniciado (dev) - qualidade ${game.getQuality().label}.`);
       }

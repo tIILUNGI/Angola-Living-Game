@@ -61,6 +61,8 @@ import type { Vehicle } from '../vehicles/core/Vehicle';
 import { resolveCameraOcclusion } from '../physics/CameraCollision';
 import { TrafficLightSystem } from '../traffic/TrafficLightSystem';
 import { TrafficSystem } from '../traffic/TrafficSystem';
+import { LifeSim } from '../systems/LifeSim';
+import { LifePanel } from '../interface/LifePanel';
 
 export interface GameDebugState {
   readonly version: string;
@@ -178,6 +180,8 @@ export class Game {
   private readonly navHud: NavigationHud;
   private readonly trafficLights: TrafficLightSystem;
   private readonly traffic: TrafficSystem;
+  private readonly life = new LifeSim();
+  private lifePanel!: LifePanel;
   private readonly buildingIndicators: BuildingIndicators;
   private indicatorContextKey = '';
   private readonly interiorController: InteriorController;
@@ -186,6 +190,8 @@ export class Game {
   private readonly vehicleHud: VehicleHud;
   private readonly vehicleAudio = new VehicleAudio();
   private readonly vehicleColliders = new Map<string, { id: string; minX: number; maxX: number; minZ: number; maxZ: number }>();
+
+  private readonly trafficColliderIds = new Set<string>();
   private readonly baseCameraFov: number;
   private drivingVehicle: Vehicle | null = null;
   private vehicleCameraMode: 'third' | 'first' = 'third';
@@ -297,6 +303,15 @@ export class Game {
     this.controlsHint = null; // Replaced by Player HUD + Settings menu
     this.playerNeeds = new PlayerNeeds();
     this.playerHud = new PlayerHud(overlayRoot);
+    this.playerHud.setOnOpenChange((open) => {
+      if (open) {
+        this.map.close();
+        this.settingsMenu.close();
+        this.lifePanel.close();
+      }
+      this.cameraController.setEnabled(!open && !this.settingsMenu.getOpen() && !this.lifePanel.isOpen());
+    });
+    this.lifePanel = new LifePanel(overlayRoot, this.life, this.playerNeeds, { onSleep: () => { const r=this.life.sleepHome(this.playerNeeds); if(r.ok) this.sceneManager.lighting.setHour((this.sceneManager.lighting.getHour()+r.hours)%24); } });
     this.gameSettings = loadGameSettings();
     this.nightLights = new NightLights(createPrendaNightLights());
     this.sceneManager.scene.add(this.nightLights.group);
@@ -312,6 +327,18 @@ export class Game {
     window.addEventListener('pointerdown', unlockAudio);
     window.addEventListener('keydown', unlockAudio);
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        if (this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.transitioning || this.drivingVehicle) return;
+        this.lifePanel.toggle();
+        this.cameraController.setEnabled(!this.lifePanel.isOpen() && !this.settingsMenu.getOpen());
+        return;
+      }
+      if (e.code === 'Escape' && this.lifePanel.isOpen() && !this.settingsMenu.getOpen() && !this.map.isOpen && !this.wardrobe.isOpen() && !this.cantinaShop.isOpen() && !this.transitioning) {
+        this.lifePanel.close();
+        this.cameraController.setEnabled(true);
+        return;
+      }
       if (e.code === 'Escape' && !this.settingsMenu.getOpen() && !this.map.isOpen && !this.wardrobe.isOpen() && !this.cantinaShop.isOpen() && !this.transitioning) {
         this.settingsMenu.open();
       }
@@ -489,6 +516,7 @@ export class Game {
     };
     window.addEventListener('keydown', this.keyHandler);
 
+    (window as any).__game = this;
     this.loop = new GameLoop((deltaSeconds) => {
       const t0 = performance.now();
       this.update(deltaSeconds);
@@ -684,6 +712,18 @@ export class Game {
   public debugNearbyNpcs(x: number, z: number, radius = 12): Array<{ id: string; x: number; z: number; state: string; reaction: string | null; active: boolean }> {
     return this.npcs.debugNearby(x, z, radius);
   }
+
+  // Stage 6.0 life-sim debug/helpers (real systems)
+  public lifeStatus() { return { ...this.life.summary(), state: this.life.state }; }
+  public lifeBuy(productId: string, qty = 1) { return this.life.buy(productId, qty); }
+  public lifeUseItem(itemId: string) { return this.life.useItem(itemId, this.playerNeeds); }
+  public lifeRent(id: string) { return this.life.rentProperty(id); }
+  public lifeBuyHome(id: string) { return this.life.buyProperty(id); }
+  public lifeSleep() { const r = this.life.sleepHome(this.playerNeeds); if (r.ok) this.sceneManager.lighting.setHour((this.sceneManager.lighting.getHour()+r.hours)%24); return r; }
+  public lifeApplyJob(id: string) { return this.life.applyForJob(id); }
+  public lifeWork() { return this.life.doWorkShift(this.playerNeeds); }
+  public lifeDeposit(amount: number) { return this.life.deposit(amount); }
+  public lifeWithdraw(amount: number) { return this.life.withdraw(amount); }
 
   private applyGameSettings(next: GameSettingsState): void {
     this.gameSettings = { ...next };
@@ -953,6 +993,27 @@ export class Game {
     }
   }
 
+  private syncTrafficColliders(): void {
+    const active = new Set<string>();
+    for (const car of this.traffic.getVehicleObjects()) {
+      active.add(car.id);
+      const p = car.physics.pose;
+      const hw = car.config.width * 0.55;
+      const hl = car.config.length * 0.55;
+      const facingZ = Math.abs(Math.cos(p.yaw)) > Math.abs(Math.sin(p.yaw));
+      const ax = facingZ ? hw : hl;
+      const az = facingZ ? hl : hw;
+      this.world.collision.upsertBox({ id: `traffic-col-${car.id}`, minX: p.x - ax, maxX: p.x + ax, minZ: p.z - az, maxZ: p.z + az, minY: 0, maxY: 2.5 });
+      this.trafficColliderIds.add(car.id);
+    }
+    for (const id of Array.from(this.trafficColliderIds)) {
+      if (!active.has(id)) {
+        this.world.collision.removeBox(`traffic-col-${id}`);
+        this.trafficColliderIds.delete(id);
+      }
+    }
+  }
+
   private getVehicleInput() {
     const axes = this.player.input.getAxes();
     // Space (jump binding) acts as handbrake while driving.
@@ -1176,7 +1237,7 @@ export class Game {
   private update(deltaSeconds: number): void {
     this.updatePerfOverlay(deltaSeconds);
     this.cameraShakeTrauma = Math.max(0, this.cameraShakeTrauma - deltaSeconds * 1.35);
-    const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen();
+    const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen() || this.lifePanel.isOpen() || this.playerHud.isOpen();
     if (this.vehicleTransition) {
       this.vehicleTransition.t += deltaSeconds;
       const a = Math.min(1, this.vehicleTransition.t / this.vehicleTransition.duration);
@@ -1271,10 +1332,20 @@ export class Game {
     this.updateWindowLights(nightFactor);
     this.trafficLights.update(deltaSeconds);
     if (!inside) {
-      const crossingPeds = this.npcs.registry.list()
-        .filter((n) => n.isActive() && n.isCrossing())
-        .map((n) => { const p = n.getPosition(); return { x: p.x, z: p.z }; });
-      this.traffic.update(deltaSeconds, { x: pos.x, z: pos.z }, this.world.collision, crossingPeds);
+      const activeNpcs = this.npcs.registry.list().filter((n) => n.isActive());
+      const crossingPeds = activeNpcs
+        .filter((n) => n.isCrossing())
+        .map((n) => { const p = n.getPosition(); return { x: p.x, z: p.z, radius: 0.34 }; });
+      const npcObstacles = activeNpcs
+        .filter((n) => !n.isCrossing())
+        .map((n) => { const p = n.getPosition(); return { x: p.x, z: p.z, radius: 0.34, id: n.id }; });
+      const extraObstacles: { x:number; z:number; radius:number; id?:string }[] = [...npcObstacles];
+      if (this.drivingVehicle) {
+        const pv = this.drivingVehicle.physics.pose;
+        extraObstacles.push({ x: pv.x, z: pv.z, radius: Math.max(this.drivingVehicle.config.width, this.drivingVehicle.config.length) * 0.55, id: this.drivingVehicle.id });
+      }
+      this.traffic.update(deltaSeconds, { x: pos.x, z: pos.z, radius: 0.38 }, this.world.collision, crossingPeds, extraObstacles);
+      this.syncTrafficColliders();
       for (const ev of this.traffic.consumePassengerEvents()) {
         if (ev.type === 'disembark') {
           this.spawnEjectedOccupants([{ x: ev.x, z: ev.z, yaw: ev.yaw, appearance: ev.appearance, role: 'passenger' }]);
@@ -1304,11 +1375,40 @@ export class Game {
     const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
     const mm = String(totalMinutes % 60).padStart(2, '0');
     const weatherLabel = hour >= 6 && hour < 10 ? 'Manhã fresca' : hour >= 10 && hour < 16 ? 'Sol quente' : hour >= 16 && hour < 18 ? 'Tarde seca' : hour >= 18 && hour < 19 ? 'Entardecer' : 'Noite calma';
+    this.life.tickDaily();
+    const life = this.life.summary();
+    // QA status (DOM) for automated browser validation
+    try {
+      const _pos = this.player.movement.position;
+      const _tvs = this.traffic.getVehicleObjects();
+      let _nearest = 9999;
+      let _nearestId = '';
+      for (const tv of _tvs) { const d = Math.hypot(tv.physics.pose.x - _pos.x, tv.physics.pose.z - _pos.z); if (d < _nearest) { _nearest = d; _nearestId = tv.id; } }
+      const _tvList = _tvs.map(tv => ({ id: tv.id, x:+tv.physics.pose.x.toFixed(2), z:+tv.physics.pose.z.toFixed(2), spd:+Math.hypot(tv.physics.pose.vx,tv.physics.pose.vz).toFixed(2), occ:tv.occupants?.length??0 })).sort((a,b)=>Math.hypot(a.x-_pos.x,a.z-_pos.z)-Math.hypot(b.x-_pos.x,b.z-_pos.z)).slice(0,6);
+      (document.body as any).dataset.qa = JSON.stringify({ x:+_pos.x.toFixed(2), z:+_pos.z.toFixed(2), traffic:_tvs.length, nearestTraffic:+_nearest.toFixed(2), nearestTrafficId:_nearestId, driving:!!this.drivingVehicle, inside, tv:_tvList });
+      const cmdRaw = (document.body as any).dataset.qaCmd;
+      if (cmdRaw) {
+        (document.body as any).dataset.qaCmd = '';
+        const cmd = JSON.parse(cmdRaw);
+        let ok = true;
+        if (cmd?.type === 'teleport') this.teleportPlayer(+cmd.x||0, +cmd.z||0, typeof cmd.yaw==='number'?cmd.yaw:undefined);
+        else if (cmd?.type === 'time') this.setTimeOfDayHour(+cmd.hour||12);
+        else if (cmd?.type === 'inspect') { this.setInspectCamera({x:+cmd.px,y:+cmd.py,z:+cmd.pz}, {x:+cmd.tx,y:+cmd.ty,z:+cmd.tz}); }
+        else if (cmd?.type === 'inspectOff') { this.clearInspectCamera(); }
+        else ok = false;
+        (document.body as any).dataset.qaResult = JSON.stringify({ ok, cmd:cmd?.type||null });
+      }
+    } catch {}
     this.playerHud.update(this.playerNeeds.getState(), {
       timeLabel: hh + ':' + mm,
       weatherLabel,
       locationLabel: inside ? (this.interiorController.getActive()?.definition.name ?? 'Interior') : 'Prenda, Luanda',
-    });
+      cash: life.cash,
+      bank: life.bank,
+      home: life.home,
+      job: life.job,
+      objective: life.objective,
+    });;
     const npcT0 = performance.now();
     const vehicleThreats = inside ? undefined : [
       ...this.vehicles.getThreats(),
@@ -1420,7 +1520,7 @@ export class Game {
 
   /** Re-enables input/camera only when no modal UI is currently capturing them. */
   private refreshInputState(): void {
-    const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen();
+    const modalOpen = this.map.isOpen || this.wardrobe.isOpen() || this.cantinaShop.isOpen() || this.settingsMenu.getOpen() || this.lifePanel.isOpen() || this.playerHud.isOpen();
     this.player.input.setEnabled(!modalOpen);
     this.cameraController.setEnabled(!modalOpen);
   }
@@ -1657,27 +1757,34 @@ export class Game {
         this.openWardrobe();
         break;
       case 'rest': {
-        // Rest recovers needs and advances time.
-        this.playerNeeds.restBoost(35);
-        this.playerNeeds.eat(8);
-        this.playerNeeds.drink(10);
-        this.sceneManager.lighting.setHour(this.sceneManager.lighting.getHour() + 6);
-        const hour = Math.floor(this.sceneManager.lighting.getHour()) % 24;
-        this.showTransientPrompt(
-          `Descansaste. Energia recuperada. Hora: ${String(hour).padStart(2,'0')}:00.`,
-          nearest.durationMs ?? 2200,
-        );
+        // Rest/sleep at home (real life-sim effect)
+        const res = this.life.sleepHome(this.playerNeeds);
+        if (res.ok) {
+          this.sceneManager.lighting.setHour((this.sceneManager.lighting.getHour() + res.hours) % 24);
+          this.showTransientPrompt(res.message, nearest.durationMs ?? 2200);
+        } else {
+          // fallback rest without home
+          this.playerNeeds.restBoost(20);
+          this.showTransientPrompt(res.message + ' Descansaste um pouco.', nearest.durationMs ?? 2200);
+        }
         break;
       }
-      case 'shop':
+      case 'shop': {
         this.cantinaShop.open(undefined, (items) => {
+          const map: Record<string,string> = { agua:'water', refri:'refri', pao:'pao', sandes:'mufete', bolacha:'pao' };
+          let okCount = 0;
           for (const item of items) {
-            if (item.id === 'agua' || item.id === 'refri') this.playerNeeds.drink(18 * item.qty);
-            if (item.id === 'pao' || item.id === 'sandes' || item.id === 'bolacha') this.playerNeeds.eat(16 * item.qty);
+            const pid = map[item.id] ?? item.id;
+            for (let i=0;i<item.qty;i++) {
+              const r = this.life.buy(pid, 1);
+              if (r.ok) { okCount++; this.life.useItem(pid, this.playerNeeds); }
+            }
           }
-          this.showTransientPrompt('Consumiste o que compraste na cantina.', 1800);
+          if (okCount > 0) this.showTransientPrompt('Compra feita (' + okCount + ' item(ns)). Saldo: ' + this.life.cash + ' AOA.', 2200);
+          else this.showTransientPrompt('Dinheiro insuficiente ou compra invalida.', 2200);
         });
         break;
+      }
       case 'info':
         this.showTransientPrompt(nearest.message ?? nearest.prompt, nearest.durationMs ?? 2200);
         break;

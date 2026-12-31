@@ -67,6 +67,17 @@ export class StaticCollisionWorld implements PhysicsWorld {
     this.boxes.push(collider);
   }
 
+  public upsertBox(collider: BoxCollider): void {
+    const idx = this.boxes.findIndex((b) => b.id === collider.id);
+    if (idx >= 0) this.boxes[idx] = collider;
+    else this.addBox(collider);
+  }
+
+  public removeBox(id: string): void {
+    const idx = this.boxes.findIndex((b) => b.id === id);
+    if (idx >= 0) this.boxes.splice(idx, 1);
+  }
+
   public addBoxFromRect(id: string, rect: Rect): void {
     this.addBox({ id, ...rect });
   }

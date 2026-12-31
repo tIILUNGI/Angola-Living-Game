@@ -8,6 +8,7 @@ import { TAXI_SEDAN, WAWA_MINIBUS, CITY_BUS, DELIVERY_TRUCK, COMPACT_SEDAN, URBA
 import type { TrafficLightSystem } from './TrafficLightSystem';
 import type { StaticCollisionWorld } from '../physics/StaticCollisionWorld';
 import type { VehicleObstacle } from '../vehicles/physics/VehicleCollision';
+import { resolveObbWorld, type VehicleObb } from '../vehicles/physics/VehicleCollision';
 import { createNPCSharedResources, type NPCSharedResources } from '../npc/NPCRig';
 
 export type TrafficKind = 'private' | 'taxi' | 'wawa' | 'bus' | 'truck';
@@ -268,7 +269,66 @@ export class TrafficSystem {
     return Math.abs(dz) >= Math.abs(dx) ? 'ns' : 'ew';
   }
 
-  public update(dt: number, player: { x: number; z: number }, world: StaticCollisionWorld, crossingPedestrians: readonly { x: number; z: number }[] = []): void {
+  private makeObb(v: TrafficVehicle, x: number, z: number, yaw: number): VehicleObb {
+    return { x, z, yaw, halfWidth: v.vehicle.config.width * 0.5, halfLength: v.vehicle.config.length * 0.5 };
+  }
+
+  private staticWorldView(world: StaticCollisionWorld): StaticCollisionWorld {
+    // Traffic vehicles are synced as dynamic AABBs for player/NPC collision, but the
+    // traffic solver must not treat them as static world boxes (it handles vehicle-vs-vehicle itself).
+    return {
+      groundHeightAt: (x:number,z:number,currentY?:number) => world.groundHeightAt(x,z,currentY),
+      getBoxes: () => world.getBoxes().filter((b:any) => !String(b.id).startsWith('traffic-col-')),
+      getCircles: () => world.getCircles?.() ?? [],
+    } as unknown as StaticCollisionWorld;
+  }
+
+  private collidesStatic(v: TrafficVehicle, x: number, z: number, yaw: number, world: StaticCollisionWorld): boolean {
+    const res = resolveObbWorld(this.makeObb(v, x, z, yaw), this.staticWorldView(world));
+    // resolveObbWorld moves point out; if it moved meaningfully or had contacts, treat as collision.
+    return res.contacts.length > 0 || Math.hypot(res.x - x, res.z - z) > 0.03;
+  }
+
+  private canMoveTo(v: TrafficVehicle, fromX: number, fromZ: number, toX: number, toZ: number, yaw: number, world: StaticCollisionWorld): boolean {
+    const dx = toX - fromX;
+    const dz = toZ - fromZ;
+    const dist = Math.hypot(dx, dz);
+    const steps = Math.max(1, Math.ceil(dist / 0.6));
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      if (this.collidesStatic(v, fromX + dx * t, fromZ + dz * t, yaw, world)) return false;
+    }
+    return true;
+  }
+
+  private obbOverlapsCircle(v: TrafficVehicle, x: number, z: number, yaw: number, cx: number, cz: number, radius: number): boolean {
+    // Transform circle center into vehicle local space (local: +X left, +Z forward)
+    const dx = cx - x;
+    const dz = cz - z;
+    const localX = Math.cos(yaw) * dx - Math.sin(yaw) * dz;
+    const localZ = Math.sin(yaw) * dx + Math.cos(yaw) * dz;
+    const hw = v.vehicle.config.width * 0.5;
+    const hl = v.vehicle.config.length * 0.5;
+    const closestX = Math.max(-hw, Math.min(hw, localX));
+    const closestZ = Math.max(-hl, Math.min(hl, localZ));
+    const qx = localX - closestX;
+    const qz = localZ - closestZ;
+    return (qx * qx + qz * qz) <= (radius * radius);
+  }
+
+  private wouldHitCircle(v: TrafficVehicle, fromX: number, fromZ: number, toX: number, toZ: number, yaw: number, cx: number, cz: number, radius: number): boolean {
+    const dx = toX - fromX;
+    const dz = toZ - fromZ;
+    const dist = Math.hypot(dx, dz);
+    const steps = Math.max(1, Math.ceil(dist / 0.4));
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      if (this.obbOverlapsCircle(v, fromX + dx * t, fromZ + dz * t, yaw, cx, cz, radius)) return true;
+    }
+    return false;
+  }
+
+  public update(dt: number, player: { x: number; z: number; radius?: number }, world: StaticCollisionWorld, crossingPedestrians: readonly { x: number; z: number }[] = [], extraObstacles: readonly { x:number; z:number; radius:number; id?:string }[] = []): void {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
       this.spawnTimer = this.quality.spawnInterval;
@@ -369,22 +429,56 @@ export class TrafficSystem {
         if (signal === 'yellow' && distToInt < stopLine + 6 && distToInt > stopLine + 0.5) { mustStop = true; stopReason = 'light'; }
       }
 
-      // Stop for player ahead (pedestrian safety / crosswalk approximation).
+      // Use actual vehicle heading for safety checks (not waypoint direction).
+      const headingX = Math.sin(p.yaw);
+      const headingZ = Math.cos(p.yaw);
+
+      // Stop for player ahead / near (player must never be run over).
+      const playerRadius = Math.max(0.3, player.radius ?? 0.38);
       const toPlayerX = player.x - p.x;
       const toPlayerZ = player.z - p.z;
-      const aheadDot = toPlayerX * dirX + toPlayerZ * dirZ;
-      const lateral = Math.abs(toPlayerX * dirZ - toPlayerZ * dirX);
-      const pedBuffer = 7.5 + v.speed * 0.6;
-      if (!mustStop && aheadDot > 0 && aheadDot < pedBuffer && lateral < 2.4) { mustStop = true; stopReason = 'ped'; }
+      const playerDist = Math.hypot(toPlayerX, toPlayerZ);
+      const aheadDot = toPlayerX * headingX + toPlayerZ * headingZ;
+      const lateral = Math.abs(toPlayerX * headingZ - toPlayerZ * headingX);
+      const pedBuffer = 8.5 + v.speed * 0.9 + v.vehicle.config.length * 0.5;
+      const latBuffer = Math.max(1.6, v.vehicle.config.width * 0.55 + playerRadius + 0.35);
+      if (!mustStop && aheadDot > -2.0 && aheadDot < pedBuffer && lateral < latBuffer) { mustStop = true; stopReason = 'ped'; }
+      const nearRadius = v.vehicle.config.length * 0.6 + v.vehicle.config.width * 0.5 + playerRadius + 0.35;
+      if (!mustStop && playerDist < nearRadius) { mustStop = true; stopReason = 'ped'; }
+      // Predictive/swept overlap check against actual vehicle OBB footprint.
+      const predictedMove = Math.min(dist + 0.5, Math.max(0, v.speed) * step + 0.6);
+      const predX = p.x + headingX * predictedMove;
+      const predZ = p.z + headingZ * predictedMove;
+      if (!mustStop && this.wouldHitCircle(v, p.x, p.z, predX, predZ, p.yaw, player.x, player.z, playerRadius + 0.15)) {
+        mustStop = true; stopReason = 'ped';
+      }
+      // Already overlapping (should not happen) -> hard stop.
+      if (this.obbOverlapsCircle(v, p.x, p.z, p.yaw, player.x, player.z, playerRadius + 0.1)) {
+        mustStop = true; stopReason = 'ped'; v.speed = 0;
+      }
 
-      // Stop for NPCs crossing/near crosswalk ahead.
-      if (!mustStop && crossingPedestrians.length > 0) {
-        for (const ped of crossingPedestrians) {
+      // Stop for NPCs crossing/near crosswalk ahead and general nearby NPC obstacles.
+      if (!mustStop) {
+        const npcList = crossingPedestrians;
+        for (const ped of npcList) {
           const ox = ped.x - p.x;
           const oz = ped.z - p.z;
-          const ahead = ox * dirX + oz * dirZ;
-          const lat = Math.abs(ox * dirZ - oz * dirX);
-          if (ahead > 0 && ahead < 8 + v.speed * 0.5 && lat < 2.8) { mustStop = true; stopReason = 'ped'; break; }
+          const ahead = ox * headingX + oz * headingZ;
+          const lat = Math.abs(ox * headingZ - oz * headingX);
+          const r = ((ped as any).radius ?? 0.34) + 0.15;
+          if (ahead > -1.0 && ahead < 8.5 + v.speed * 0.7 && lat < Math.max(1.5, v.vehicle.config.width * 0.55 + r + 0.25)) { mustStop = true; stopReason = 'ped'; break; }
+          if (this.wouldHitCircle(v, p.x, p.z, predX, predZ, p.yaw, ped.x, ped.z, r)) { mustStop = true; stopReason = 'ped'; break; }
+        }
+      }
+      if (!mustStop && extraObstacles.length > 0) {
+        for (const o of extraObstacles) {
+          const ox = o.x - p.x;
+          const oz = o.z - p.z;
+          const ahead = ox * headingX + oz * headingZ;
+          const lat = Math.abs(ox * headingZ - oz * headingX);
+          const r = (o.radius ?? 0.4) + 0.15;
+          if (ahead > -1.0 && ahead < 8.5 + v.speed * 0.7 && lat < Math.max(1.5, v.vehicle.config.width * 0.55 + r + 0.25)) { mustStop = true; stopReason = 'ped'; break; }
+          if (this.wouldHitCircle(v, p.x, p.z, predX, predZ, p.yaw, o.x, o.z, r)) { mustStop = true; stopReason = 'ped'; break; }
         }
       }
 
@@ -404,29 +498,117 @@ export class TrafficSystem {
         }
       }
 
-      const targetSpeed = mustStop ? 0 : Math.min(v.maxSpeed, dist > 8 ? v.maxSpeed : Math.max(2.5, v.maxSpeed * 0.55));
-      const accel = targetSpeed > v.speed ? 2.0 : 5.2;
+      // Steering: smooth continuous turning (bicycle-like) instead of stop-rotate-go.
+      const curYaw = p.yaw;
+      let headingError = ((desiredYaw - curYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+
+      // Lookahead: when close to waypoint, blend toward next waypoint to round corners.
+      let steerTargetYaw = desiredYaw;
+      const next = v.route[v.routeIndex + 1];
+      if (next && dist < 10) {
+        const ndx = next.x - target.x;
+        const ndz = next.z - target.z;
+        const nd = Math.hypot(ndx, ndz);
+        if (nd > 0.001) {
+          const nextYaw = Math.atan2(ndx / nd, ndz / nd);
+          const blend = Math.max(0, Math.min(1, (10 - dist) / 8));
+          // blend by angle
+          let deltaNext = ((nextYaw - steerTargetYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+          steerTargetYaw = steerTargetYaw + deltaNext * blend * 0.6;
+          headingError = ((steerTargetYaw - curYaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+        }
+      }
+
+      const turnSeverity = Math.min(1, Math.abs(headingError) / (Math.PI / 2));
+      const cornerSlowdown = 1 - turnSeverity * 0.45; // slow down for sharp turns, but don't stop
+      const baseTarget = mustStop ? 0 : Math.min(v.maxSpeed, dist > 8 ? v.maxSpeed : Math.max(2.0, v.maxSpeed * 0.55));
+      const targetSpeed = mustStop ? 0 : Math.max(mustStop ? 0 : 1.8, baseTarget * cornerSlowdown);
+      const accel = targetSpeed > v.speed ? 1.8 : 5.5;
       const deltaV = Math.sign(targetSpeed - v.speed) * Math.min(Math.abs(targetSpeed - v.speed), accel * step);
       v.speed = Math.max(0, v.speed + deltaV);
 
-      // Congestion recovery: if blocked too long, reroute/despawn.
-      if (mustStop && v.speed < 0.2 && stopReason !== 'service') v.blockedTimer += step;
+      // Max steer angle/rate based on wheelbase-like length and speed.
+      const wheelbase = Math.max(1.8, v.vehicle.config.length * 0.58);
+      const maxSteer = Math.min(0.65, 0.35 + 0.5 / Math.max(1, v.speed * 0.25)); // rad, tighter at low speed
+      const desiredSteer = Math.max(-maxSteer, Math.min(maxSteer, headingError));
+      // bicycle-model yaw rate: v/L * tan(delta)
+      const yawRate = (Math.max(0.1, v.speed) / wheelbase) * Math.tan(desiredSteer);
+      const maxYawStep = Math.max(0.25, Math.abs(yawRate)) * step;
+      const yawDelta = Math.max(-maxYawStep, Math.min(maxYawStep, headingError));
+      const safeYaw = curYaw + yawDelta;
+
+      // Congestion recovery: only count "stuck/blocked by world" situations.
+      // Do NOT reroute just because player/pedestrian/traffic light/vehicle ahead is blocking.
+      const blockedByDynamic = stopReason === 'ped' || stopReason === 'vehicle' || stopReason === 'light' || stopReason === 'service';
+      if (!blockedByDynamic && v.speed < 0.2 && targetSpeed > 0.1) v.blockedTimer += step;
+      else if (blockedByDynamic && v.speed < 0.2) v.blockedTimer = Math.max(0, v.blockedTimer - step * 0.25);
       else v.blockedTimer = Math.max(0, v.blockedTimer - step * 0.5);
       if (v.blockedTimer > 8) {
         const near = this.randomNodeFarFrom(p.x, p.z, 10);
         if (near) {
           const newRoute = this.buildRoute(near.id, 8);
-          if (newRoute.length >= 3) { v.route = newRoute; v.routeIndex = 1; v.blockedTimer = 0; v.stopTimer = 0; continue; }
+          if (newRoute.length >= 3) {
+            // Only accept reroute if first segment is not immediately blocked by static collision.
+            const rdx = newRoute[1]!.x - p.x;
+            const rdz = newRoute[1]!.z - p.z;
+            const rd = Math.hypot(rdx, rdz) || 1;
+            const ryaw = Math.atan2(rdx, rdz);
+            const probeX = p.x + (rdx / rd) * Math.min(2.5, rd);
+            const probeZ = p.z + (rdz / rd) * Math.min(2.5, rd);
+            if (this.canMoveTo(v, p.x, p.z, probeX, probeZ, ryaw, world)) {
+              v.route = newRoute; v.routeIndex = 1; v.blockedTimer = 0; v.stopTimer = 0; v.speed = 0; continue;
+            }
+          }
         }
-        this.despawn(i); continue;
+        // No safe reroute: stay stopped (do not rotate into obstacles / do not force bad path).
+        v.speed = 0;
+        v.stopTimer = Math.max(v.stopTimer, 0.8);
+        v.blockedTimer = 6; // retry later
+        v.vehicle.setKinematicPose(p.x, p.z, p.yaw, 0, step, 0);
+        continue;
       }
 
-      const move = Math.min(dist, v.speed * step);
-      const nx = p.x + dirX * move;
-      const nz = p.z + dirZ * move;
+      // Move in vehicle heading (continuous arc), not directly toward target point.
+      const moveDirX = Math.sin(safeYaw);
+      const moveDirZ = Math.cos(safeYaw);
+      // Small alignment guard only for extreme mismatch (prevents driving away), but no stop-rotate.
+      const forwardAlign = Math.max(0.35, dirX * moveDirX + dirZ * moveDirZ);
+      const move = Math.min(dist + 0.5, v.speed * step * (0.75 + 0.25 * Math.max(0, forwardAlign)));
+      const nx = p.x + moveDirX * move;
+      const nz = p.z + moveDirZ * move;
       const ground = world.groundHeightAt(nx, nz, 0);
       if (!Number.isFinite(ground)) { v.speed = 0; v.blockedTimer += step; continue; }
-      v.vehicle.setKinematicPose(nx, nz, desiredYaw, v.speed, step, 0);
+
+      if (!this.canMoveTo(v, p.x, p.z, nx, nz, safeYaw, world)) {
+        // Static collision ahead: do not enter/clip building. Stop and let recovery handle it.
+        v.speed = 0;
+        v.blockedTimer += step * 2;
+        v.stopTimer = Math.max(v.stopTimer, 0.4);
+        v.vehicle.setKinematicPose(p.x, p.z, p.yaw, 0, step, 0);
+        continue;
+      }
+
+      // Hard safety: never move into player or reported dynamic obstacles.
+      const playerRadius2 = Math.max(0.3, player.radius ?? 0.38) + 0.12;
+      if (this.wouldHitCircle(v, p.x, p.z, nx, nz, safeYaw, player.x, player.z, playerRadius2)) {
+        v.speed = 0; v.stopTimer = Math.max(v.stopTimer, 0.2); v.vehicle.setKinematicPose(p.x, p.z, p.yaw, 0, step, 0); continue;
+      }
+      let blockedByDyn = false;
+      for (const ped of crossingPedestrians) {
+        const r = ((ped as any).radius ?? 0.34) + 0.1;
+        if (this.wouldHitCircle(v, p.x, p.z, nx, nz, safeYaw, ped.x, ped.z, r)) { blockedByDyn = true; break; }
+      }
+      if (!blockedByDyn) {
+        for (const o of extraObstacles) {
+          const r = (o.radius ?? 0.4) + 0.1;
+          if (this.wouldHitCircle(v, p.x, p.z, nx, nz, safeYaw, o.x, o.z, r)) { blockedByDyn = true; break; }
+        }
+      }
+      if (blockedByDyn) {
+        v.speed = 0; v.stopTimer = Math.max(v.stopTimer, 0.2); v.vehicle.setKinematicPose(p.x, p.z, p.yaw, 0, step, 0); continue;
+      }
+
+      v.vehicle.setKinematicPose(nx, nz, safeYaw, v.speed, step, 0);
       const braking = targetSpeed < v.speed - 0.2 || mustStop;
       v.vehicle.setLights(this.lights ? 0 : 0, braking, false);
     }
