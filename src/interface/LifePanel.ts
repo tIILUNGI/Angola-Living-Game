@@ -13,6 +13,7 @@ export class LifePanel {
   private tab: Tab = 'status';
   private onCloseCb: (() => void) | null = null;
   private onSleep: (() => void) | null = null;
+  private feedback = '';
 
   public constructor(container: HTMLElement, life: LifeSim, needs: PlayerNeeds, opts?: { onSleep?: () => void }) {
     this.life = life;
@@ -68,36 +69,39 @@ export class LifePanel {
     if (tab) { this.tab = tab; this.render(); return; }
 
     const use = t.closest<HTMLElement>('[data-use]')?.dataset.use;
-    if (use) { this.life.useItem(use, this.needs); this.render(); return; }
+    if (use) { const r = this.life.useItem(use, this.needs); this.feedback = r.message; this.render(); return; }
     const buy = t.closest<HTMLElement>('[data-buy]')?.dataset.buy;
-    if (buy) { this.life.buy(buy, 1); this.render(); return; }
+    if (buy) { const r = this.life.buy(buy, 1); this.feedback = r.message; this.render(); return; }
     const rent = t.closest<HTMLElement>('[data-rent]')?.dataset.rent;
-    if (rent) { this.life.rentProperty(rent); this.render(); return; }
+    if (rent) { const r = this.life.rentProperty(rent); this.feedback = r.message; this.render(); return; }
     const buyHome = t.closest<HTMLElement>('[data-buyhome]')?.dataset.buyhome;
-    if (buyHome) { this.life.buyProperty(buyHome); this.render(); return; }
+    if (buyHome) { const r = this.life.buyProperty(buyHome); this.feedback = r.message; this.render(); return; }
     const apply = t.closest<HTMLElement>('[data-job]')?.dataset.job;
-    if (apply) { this.life.applyForJob(apply); this.render(); return; }
-    if (t.closest('[data-action="work"]')) { this.life.doWorkShift(this.needs); this.render(); return; }
+    if (apply) { const r = this.life.applyForJob(apply); this.feedback = r.message; this.render(); return; }
+    if (t.closest('[data-action="work"]')) { const r = this.life.doWorkShift(this.needs); this.feedback = r.message; this.render(); return; }
     if (t.closest('[data-action="setname"]')) {
       const name = window.prompt('Nome do jogador:', this.life.getIdentity().name);
       if (name) this.life.setIdentityName(name);
       this.render(); return;
     }
-    if (t.closest('[data-action="sleep"]')) { this.onSleep?.(); this.render(); return; }
-    if (t.closest('[data-action="deposit"]')) { this.life.deposit(1000); this.render(); return; }
-    if (t.closest('[data-action="withdraw"]')) { this.life.withdraw(1000); this.render(); return; }
+    if (t.closest('[data-action="sleep"]')) { this.onSleep?.(); this.feedback = 'Descanso registado.'; this.render(); return; }
+    if (t.closest('[data-action="deposit"]')) { const r = this.life.deposit(1000); this.feedback = r ? 'Depositaste 1000 AOA.' : 'Dinheiro insuficiente para depositar.'; this.render(); return; }
+    if (t.closest('[data-action="withdraw"]')) { const r = this.life.withdraw(1000); this.feedback = r ? 'Levantaste 1000 AOA.' : 'Saldo bancario insuficiente.'; this.render(); return; }
   }
 
   private render(): void {
     this.root.querySelectorAll<HTMLElement>('.life-panel__tab').forEach(b => b.classList.toggle('active', b.dataset.tab === this.tab));
     const s = this.needs.getState();
     const sum = this.life.summary();
-    if (this.tab === 'status') this.content.innerHTML = this.renderStatus(s, sum);
-    else if (this.tab === 'inventory') this.content.innerHTML = this.renderInventory();
-    else if (this.tab === 'economy') this.content.innerHTML = this.renderEconomy();
-    else if (this.tab === 'housing') this.content.innerHTML = this.renderHousing();
-    else if (this.tab === 'job') this.content.innerHTML = this.renderJob();
-    else this.content.innerHTML = this.renderMissions();
+    let html = '';
+    if (this.tab === 'status') html = this.renderStatus(s, sum);
+    else if (this.tab === 'inventory') html = this.renderInventory();
+    else if (this.tab === 'economy') html = this.renderEconomy();
+    else if (this.tab === 'housing') html = this.renderHousing();
+    else if (this.tab === 'job') html = this.renderJob();
+    else html = this.renderMissions();
+    const fb = this.feedback ? `<div class="life-panel__section"><div class="life-panel__note"><strong>Estado:</strong> ${this.feedback}</div></div>` : '';
+    this.content.innerHTML = fb + html;
   }
 
   private bar(label: string, v: number, color: string): string {
