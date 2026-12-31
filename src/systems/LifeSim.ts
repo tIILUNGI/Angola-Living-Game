@@ -130,6 +130,7 @@ export function createDefaultLifeState(): LifeSimState {
       { id: 'obj-home', label: 'Arranjar um lugar para viver', done: false, reward: 1000 },
       { id: 'obj-job', label: 'Conseguir o primeiro emprego', done: false, reward: 1000 },
       { id: 'obj-salary', label: 'Receber o primeiro salario', done: false, reward: 1500 },
+      { id: 'obj-savings', label: 'Guardar 5000 AOA no banco', done: false, reward: 750 },
     ],
     lastRentDay: 0,
   };
@@ -177,6 +178,7 @@ export class LifeSim {
     this.state.cash -= amount;
     this.state.bank += amount;
     this.pushTx({ kind: 'deposit', amount: -amount, label: 'Deposito bancario' });
+    if (this.state.bank >= 5000) this.completeObjective('obj-savings', 'Poupanca alcancada.');
     this.save();
     return true;
   }

@@ -1646,7 +1646,9 @@ export class Game {
     }
     const npc = this.npcs.getNearest(pos.x, pos.z, 1.8);
     if (npc) {
-      this.interactionPrompt.show(`E - Falar com ${npc.def.name}`, true);
+      const roleLabel: Record<string,string> = { vendor:'Vendedor', customer:'Cliente', resident:'Residente', worker:'Trabalhador', student:'Estudante', elder:'Idoso', visitor:'Visitante' };
+      const role = roleLabel[npc.def.role ?? 'resident'] ?? 'Residente';
+      this.interactionPrompt.show(`E - Falar com ${npc.def.name} (${role})`, true);
       return;
     }
     this.interactionPrompt.hide();
