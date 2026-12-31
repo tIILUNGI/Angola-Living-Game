@@ -1,10 +1,11 @@
 ﻿export interface CantinaProduct { id: string; name: string; priceKz: number; }
 export const CANTINA_CATALOG: readonly CantinaProduct[] = [
-  { id: 'agua', name: 'Agua 500ml', priceKz: 250 },
+  { id: 'water', name: 'Agua 500ml', priceKz: 250 },
   { id: 'refri', name: 'Refrigerante', priceKz: 500 },
-  { id: 'pao', name: 'Pao', priceKz: 150 },
-  { id: 'sandes', name: 'Sandes', priceKz: 1000 },
-  { id: 'bolacha', name: 'Bolacha', priceKz: 350 },
+  { id: 'sumo', name: 'Sumo Natural', priceKz: 700 },
+  { id: 'pao', name: 'Pao', priceKz: 200 },
+  { id: 'sandes', name: 'Sandes', priceKz: 900 },
+  { id: 'cafe', name: 'Cafe', priceKz: 300 },
 ];
 
 type Cart = Record<string, number>;

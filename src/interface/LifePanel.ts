@@ -78,6 +78,11 @@ export class LifePanel {
     const apply = t.closest<HTMLElement>('[data-job]')?.dataset.job;
     if (apply) { this.life.applyForJob(apply); this.render(); return; }
     if (t.closest('[data-action="work"]')) { this.life.doWorkShift(this.needs); this.render(); return; }
+    if (t.closest('[data-action="setname"]')) {
+      const name = window.prompt('Nome do jogador:', this.life.getIdentity().name);
+      if (name) this.life.setIdentityName(name);
+      this.render(); return;
+    }
     if (t.closest('[data-action="sleep"]')) { this.onSleep?.(); this.render(); return; }
     if (t.closest('[data-action="deposit"]')) { this.life.deposit(1000); this.render(); return; }
     if (t.closest('[data-action="withdraw"]')) { this.life.withdraw(1000); this.render(); return; }
@@ -102,6 +107,14 @@ export class LifePanel {
 
   private renderStatus(s: PlayerNeedsState, sum: any): string {
     return `
+      <div class="life-panel__section">
+        <h3>Identidade</h3>
+        <div class="life-panel__grid2">
+          <div class="life-panel__cardlet"><div class="life-panel__k">Nome</div><div class="life-panel__v">${sum.name ?? 'Jogador'}</div></div>
+          <div class="life-panel__cardlet"><div class="life-panel__k">Bairro</div><div class="life-panel__v">Prenda, Luanda</div></div>
+        </div>
+        <div class="life-panel__actions" style="margin-top:8px"><button type="button" class="life-panel__btn" data-action="setname">Editar nome</button></div>
+      </div>
       <div class="life-panel__section">
         <h3>Necessidades</h3>
         ${this.bar('Saúde', s.health, '#6fb36a')}

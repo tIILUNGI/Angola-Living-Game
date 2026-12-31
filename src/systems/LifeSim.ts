@@ -56,8 +56,16 @@ export interface ObjectiveState {
   reward: number;
 }
 
+export interface PlayerIdentity {
+  name: string;
+  age: number;
+  origin: string;
+  neighborhood: string;
+}
+
 export interface LifeSimState {
   version: 1;
+  identity: PlayerIdentity;
   cash: number;
   bank: number;
   inventory: InventoryItem[];
@@ -77,11 +85,15 @@ function uid(prefix: string) { return `${prefix}-${Date.now()}-${Math.floor(Math
 export const PRODUCT_CATALOG: Omit<InventoryItem, 'qty'>[] = [
   { id: 'water', name: 'Agua', kind: 'drink', price: 250, hydration: 28 },
   { id: 'refri', name: 'Refrigerante', kind: 'drink', price: 500, hydration: 18, energy: 4 },
+  { id: 'sumo', name: 'Sumo Natural', kind: 'drink', price: 700, hydration: 22, energy: 6 },
   { id: 'pao', name: 'Pao', kind: 'food', price: 200, hunger: 18 },
+  { id: 'sandes', name: 'Sandes', kind: 'food', price: 900, hunger: 28 },
   { id: 'arroz', name: 'Arroz', kind: 'food', price: 1500, hunger: 35 },
   { id: 'frango', name: 'Frango', kind: 'food', price: 3500, hunger: 55 },
   { id: 'mufete', name: 'Mufete', kind: 'food', price: 4500, hunger: 70, comfort: 5 },
+  { id: 'cafe', name: 'Cafe', kind: 'drink', price: 300, energy: 10, hydration: 6 },
   { id: 'sabonete', name: 'Sabonete', kind: 'household', price: 800, hygiene: 20 },
+  { id: 'pasta', name: 'Pasta de Dentes', kind: 'household', price: 1200, hygiene: 12 },
 ];
 
 export const DEFAULT_PROPERTIES: PropertyState[] = [
@@ -93,11 +105,14 @@ export const DEFAULT_PROPERTIES: PropertyState[] = [
 export const DEFAULT_JOBS: JobState[] = [
   { id: 'job-loja', title: 'Assistente de Loja', employer: 'Cantina Mamadu', workplace: 'Cantina Mamadu', salary: 3500, shiftHours: '08:00-16:00', active: false, tasksCompleted: 0, totalEarned: 0 },
   { id: 'job-seguranca', title: 'Seguranca', employer: 'Supermercado Kilamba', workplace: 'Supermercado', salary: 4000, shiftHours: '18:00-06:00', active: false, tasksCompleted: 0, totalEarned: 0 },
+  { id: 'job-entregas', title: 'Entregador', employer: 'Servico Local', workplace: 'Prenda', salary: 3000, shiftHours: '09:00-17:00', active: false, tasksCompleted: 0, totalEarned: 0 },
+  { id: 'job-motorista', title: 'Motorista', employer: 'Transporte Local', workplace: 'Prenda', salary: 5000, shiftHours: '07:00-15:00', active: false, tasksCompleted: 0, totalEarned: 0 },
 ];
 
 export function createDefaultLifeState(): LifeSimState {
   return {
     version: 1,
+    identity: { name: 'Jogador', age: 22, origin: 'Luanda', neighborhood: 'Prenda' },
     cash: 15000,
     bank: 5000,
     inventory: [
@@ -314,10 +329,14 @@ export class LifeSim {
     }
   }
 
+  public getIdentity(): PlayerIdentity { return this.state.identity; }
+  public setIdentityName(name: string): void { this.state.identity.name = name.trim().slice(0, 24) || this.state.identity.name; this.save(); }
+
   public summary() {
     const home = this.getCurrentHome();
     const obj = this.getActiveObjective();
     return {
+      name: this.state.identity?.name ?? 'Jogador',
       cash: this.state.cash,
       bank: this.state.bank,
       home: home?.name ?? 'Sem casa',
@@ -340,6 +359,9 @@ export class LifeSim {
       return {
         ...base,
         ...parsed,
+        identity: parsed.identity && typeof parsed.identity === 'object'
+          ? { ...base.identity, ...(parsed.identity as Partial<PlayerIdentity>) }
+          : base.identity,
         cash: typeof parsed.cash === 'number' ? parsed.cash : base.cash,
         bank: typeof parsed.bank === 'number' ? parsed.bank : base.bank,
         inventory: Array.isArray(parsed.inventory) ? parsed.inventory.filter(Boolean) as InventoryItem[] : base.inventory,

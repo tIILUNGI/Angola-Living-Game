@@ -3,6 +3,7 @@
 function clamp(v: number, min: number, max: number): number { return Math.max(min, Math.min(max, v)); }
 
 export interface PlayerHudInfo {
+  name?: string;
   timeLabel: string;
   locationLabel: string;
   weatherLabel?: string;
@@ -55,7 +56,7 @@ export class PlayerHud {
         <div class="hud2__panel-head">
           <div>
             <div class="hud2__eyebrow">Vida em Luanda</div>
-            <div class="hud2__panel-title">Estado do jogador</div>
+            <div class="hud2__panel-title" data-k="nameTitle">Estado do jogador</div>
           </div>
           <button type="button" class="hud2__close" data-close>×</button>
         </div>
@@ -130,6 +131,7 @@ export class PlayerHud {
     set('home', info.home ?? 'Sem casa');
     set('job', info.job ?? 'Sem emprego');
     set('objective', info.objective ?? '—');
+    set('nameTitle', info.name?.trim() ? info.name : 'Estado do jogador');
     (this.root.querySelector('.hud2__meta') as HTMLElement).textContent = `${info.timeLabel} · ${info.weatherLabel ?? ''} · ${info.locationLabel}`;
   }
 

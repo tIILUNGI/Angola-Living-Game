@@ -1400,6 +1400,7 @@ export class Game {
       }
     } catch {}
     this.playerHud.update(this.playerNeeds.getState(), {
+      name: life.name,
       timeLabel: hh + ':' + mm,
       weatherLabel,
       locationLabel: inside ? (this.interiorController.getActive()?.definition.name ?? 'Interior') : 'Prenda, Luanda',
