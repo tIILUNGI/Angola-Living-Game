@@ -14,11 +14,13 @@ export class LifePanel {
   private onCloseCb: (() => void) | null = null;
   private onSleep: (() => void) | null = null;
   private feedback = '';
+  private getTimeLabel?: () => string;
 
-  public constructor(container: HTMLElement, life: LifeSim, needs: PlayerNeeds, opts?: { onSleep?: () => void }) {
+  public constructor(container: HTMLElement, life: LifeSim, needs: PlayerNeeds, opts?: { onSleep?: () => void; getTimeLabel?: () => string }) {
     this.life = life;
     this.needs = needs;
     this.onSleep = opts?.onSleep ?? null;
+    this.getTimeLabel = opts?.getTimeLabel;
     this.root = document.createElement('div');
     this.root.className = 'life-panel hidden';
     this.root.innerHTML = `
@@ -116,6 +118,8 @@ export class LifePanel {
         <div class="life-panel__grid2">
           <div class="life-panel__cardlet"><div class="life-panel__k">Nome</div><div class="life-panel__v">${sum.name ?? 'Jogador'}</div></div>
           <div class="life-panel__cardlet"><div class="life-panel__k">Bairro</div><div class="life-panel__v">Prenda, Luanda</div></div>
+          <div class="life-panel__cardlet"><div class="life-panel__k">Hora</div><div class="life-panel__v">${this.getTimeLabel?.() ?? '--:--'}</div></div>
+          <div class="life-panel__cardlet"><div class="life-panel__k">Estado</div><div class="life-panel__v">${sum.job !== 'Sem emprego' ? 'Empregado' : 'A procura de oportunidades'}</div></div>
         </div>
         <div class="life-panel__actions" style="margin-top:8px"><button type="button" class="life-panel__btn" data-action="setname">Editar nome</button></div>
       </div>

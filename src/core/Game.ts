@@ -311,7 +311,16 @@ export class Game {
       }
       this.cameraController.setEnabled(!open && !this.settingsMenu.getOpen() && !this.lifePanel.isOpen());
     });
-    this.lifePanel = new LifePanel(overlayRoot, this.life, this.playerNeeds, { onSleep: () => { const r=this.life.sleepHome(this.playerNeeds); if(r.ok) this.sceneManager.lighting.setHour((this.sceneManager.lighting.getHour()+r.hours)%24); } });
+    this.lifePanel = new LifePanel(overlayRoot, this.life, this.playerNeeds, {
+      onSleep: () => { const r=this.life.sleepHome(this.playerNeeds); if(r.ok) this.sceneManager.lighting.setHour((this.sceneManager.lighting.getHour()+r.hours)%24); },
+      getTimeLabel: () => {
+        const hour = this.sceneManager.lighting.getHour();
+        const totalMinutes = Math.floor(((hour % 24) + 24) % 24 * 60);
+        const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
+        const mm = String(totalMinutes % 60).padStart(2, '0');
+        return `${hh}:${mm}`;
+      },
+    });
     this.gameSettings = loadGameSettings();
     this.nightLights = new NightLights(createPrendaNightLights());
     this.sceneManager.scene.add(this.nightLights.group);
